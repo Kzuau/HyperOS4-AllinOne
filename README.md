@@ -118,6 +118,7 @@ HyperOS4-AllinOne/
 - 模块主页：<https://kzuau.github.io/HyperOS4-AllinOne/>
 - 源码仓库：<https://github.com/Kzuau/HyperOS4-AllinOne>
 - QQ 群：`1054931641`
+- 作者 QQ：`1218865314`
 - 酷安主页：<https://www.coolapk.com/u/45405128>
 - 作者主页：<https://kzuau.github.io/>
 
