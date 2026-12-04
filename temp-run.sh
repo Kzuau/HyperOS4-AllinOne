@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 只给 root shell、没有模块管理器的临时 Root 用法：
 #
 #   1. 把模块 ZIP 解压到手机任意目录；

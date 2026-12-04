@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 维护页后端：存储 TRIM、内存回收、系统缓存清理。
 #
 # 三件事都是 Android 自带能力，只是入口分散：

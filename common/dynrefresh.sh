@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 动态刷新率：触摸时升到面板最高，静止 N 秒后降到下限。
 #
 # 只用通用接口：settings 的 peak/min（所有 Android 11+）+ SurfaceFlinger 1035

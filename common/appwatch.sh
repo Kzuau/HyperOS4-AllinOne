@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 视频应用适配：识别前台短视频/视频 App，播放时锁 90Hz、抬高解码下限，
 # 退出后按当前档位还原。
 #

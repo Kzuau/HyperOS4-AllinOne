@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 显示与动画：刷新率上下限、系统动画速度、屏幕密度、字体缩放。
 #
 # 全部走系统公开的设置项与 wm 命令，不碰 vendor 节点，所以任意机型都能用；

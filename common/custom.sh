@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 定制优化能力封装（原“定制优化”模块并入）：
 #   gameenhance    游戏/显示/音频/触感增强 props，resetprop 运行时写入，可还原
 #   thermal_unlock 温控解锁：props + MTK/骁龙节点（易失写入）+ 温控相关服务停用

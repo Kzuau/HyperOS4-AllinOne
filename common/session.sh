@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 临时 Root 会话适配层
 #
 # 临时 Root 不是一个独立的 Root 框架，而是“只对当前开机会话提权”的访问方式：

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN" data-theme="light">
 <head>
+<!-- 作者：KzuAU（鱿鱼炖墨汁）· 原版模块 · 二改分发须保留署名 https://kzuau.github.io/ H4OPT-KZUAU-ORIGIN-MARK-7C2F9A -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
@@ -536,7 +537,8 @@ html.noanim .hero-wave{animation-play-state:paused!important}
 
 
 /* ══════════════════════════════════════════════════════════════
-   漫画 · 印刷分镜皮（v1.30.1）
+   原作者：KzuAU（鱿鱼炖墨汁）· H4OPT-KZUAU-ORIGIN-MARK-7C2F9A
+   漫画 · 印刷分镜皮（v1.31.0）
    壁纸与图标是用户资产：原样垫底，只在上面压一层白色纸面＋网点。
    全部界面语言换成漫画：4px 墨线、零模糊硬阴影（套印偏移）、
    信息装进气泡，标题全大写放宽字距，动效一律 ≤100ms。
@@ -810,6 +812,22 @@ html[data-theme] .load .sub{color:#54462f}
 }
 .toast.bad{background:#ff3333;color:#fff}
 
+/* 作者签名行：墨线小分镜 */
+.sigrow{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 11px;border:3px solid #1a1a1a;background:#fff;box-shadow:3px 3px 0 #1a1a1a}
+.sigrow.bad{background:#ff3333}
+.sig-ic{width:30px;height:30px;flex:none;display:grid;place-items:center;border:2px solid #1a1a1a;background:#33cc33;color:#fff}
+.sig-ic svg{width:16px;height:16px}
+.sigrow.bad .sig-ic{background:#1a1a1a;color:#ff3333}
+.sig-m{flex:1;min-width:0}
+.sig-n{font-size:12px;font-weight:800;color:#1a1a1a}
+.sigrow.bad .sig-n{color:#fff}
+.sig-tag{display:inline-block;background:#33cc33;border:2px solid #1a1a1a;color:#fff;font-size:10px;font-weight:800;padding:0 6px;margin-left:4px}
+.sigrow.bad .sig-tag{background:#ffcc00;color:#1a1a1a}
+.sig-d{font-size:10.3px;color:#54462f;margin-top:2px}
+.sigrow.bad .sig-d{color:#fff}
+.sig-btn{appearance:none;border:2px solid #1a1a1a;border-radius:0;background:#ffcc00;color:#1a1a1a;font-size:10.5px;font-weight:800;padding:7px 10px;flex:none;box-shadow:2px 2px 0 #1a1a1a;cursor:pointer}
+.sig-btn:active{transform:translate(2px,2px);box-shadow:none}
+
 /* 社区入口：分镜里的两格大按钮，必须显眼 */
 .social{background:#ffcc00;background-image:radial-gradient(rgba(26,26,26,.16) 1px,transparent 1px);background-size:6px 6px}
 .social-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:2px}
@@ -893,7 +911,7 @@ html.nocss .card,html.nocss .bar{background:#fff!important;color:#16191e!importa
     <div class="brand">
       <h1>澎湃OS 4 全能优化</h1>
       <div class="meta">
-        <span id="verPill" class="pill">v1.30.1</span>
+        <span id="verPill" class="pill">v1.31.0</span>
         <span class="m-txt">网络 · 云控 · 更新</span>
         <span class="live" id="liveChip"><i></i>运行中</span>
       </div>
@@ -1254,6 +1272,14 @@ html.nocss .card,html.nocss .bar{background:#fff!important;color:#16191e!importa
         <div class="d">模块作者 · 酷安 @KzuAU</div>
       </div>
       <a class="link" href="https://www.coolapk.com/u/45405128" target="_blank" rel="noopener">酷安主页</a>
+    </div>
+    <div class="sigrow" id="sigRow" style="display:none">
+      <span class="sig-ic" id="sigIc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6.6v5.4c0 4 3.1 7 7.5 7.5 4.4-.5 7.5-3.5 7.5-7.5V6.6z"/></svg></span>
+      <div class="sig-m">
+        <div class="sig-n">作者签名校验 <span class="sig-tag" id="sigTag">—</span></div>
+        <div class="sig-d" id="sigDesc">正在读取…</div>
+      </div>
+      <button class="sig-btn" id="sigBtn" type="button">重新校验</button>
     </div>
   </div>
 
@@ -1846,6 +1872,45 @@ html.nocss .card,html.nocss .bar{background:#fff!important;color:#16191e!importa
   });
   initTheme();
 
+  /* 作者签名状态：SIG_STATE 来自 optctl info（sig_word 输出） */
+  function renderSig(){
+    var row = $('sigRow'); if (!row) return;
+    var st = info.SIG_STATE || '';
+    if (!st){ row.style.display = 'none'; return; }
+    row.style.display = 'flex';
+    var tag = $('sigTag'), desc = $('sigDesc');
+    if (st === '通过'){
+      row.classList.remove('bad');
+      tag.textContent = '通过';
+      desc.textContent = '全部受保护文件与作者打包时一致' + (info.SIG_TIME ? '（' + info.SIG_TIME + '）' : '');
+    } else if (st === '未安装清单'){
+      row.classList.remove('bad');
+      tag.textContent = '无清单';
+      desc.textContent = '缺少 sig.manifest（老版本覆盖安装），建议完整重装';
+    } else if (/改动/.test(st)){
+      row.classList.add('bad');
+      tag.textContent = '已改动';
+      desc.textContent = st + ' —— 非本人修改即为二改包，原版请到 kzuau.github.io 或 QQ 群 1054931641 获取';
+    } else {
+      row.classList.remove('bad');
+      tag.textContent = '待校验';
+      desc.textContent = '点「重新校验」比对作者清单';
+    }
+  }
+  $('sigBtn').addEventListener('click', function(){
+    if (!bridgeOK()){ toast('请在 KernelSU / APatch 模块页打开', true); return; }
+    if (busy) return;
+    busy = true; haptic(10);
+    loading(true, '正在比对作者签名清单…');
+    exec('sh ' + MOD + '/optctl verify').then(function(out){
+      busy = false; loading(false);
+      toast((out || '').trim().split('\n').slice(0,2).join(' · ') || '校验完成');
+      return refresh();
+    }).catch(function(){
+      busy = false; loading(false); toast('校验失败', true);
+    });
+  });
+
   /* 社区入口：QQ 群先复制群号再尝试拉起 QQ；GitHub 直接新开 */
   $('btnQq').addEventListener('click', function(){
     var num = '1054931641', copied = false;
@@ -2098,7 +2163,7 @@ html.nocss .card,html.nocss .bar{background:#fff!important;color:#16191e!importa
     $('devModel').textContent = model;
     $('devSub').textContent = (info.OS || '澎湃OS') + ' · Android ' + (info.ANDROID || '—') + socTag;
     $('devKernel').textContent = (info.KERNEL ? '内核 ' + info.KERNEL : '—') + (info.ARCH ? ' · ' + info.ARCH : '') + (info.GPU && info.GPU !== '未知' ? ' · ' + info.GPU : '');
-    $('verPill').textContent = info.VERSION || 'v1.30.1';
+    $('verPill').textContent = info.VERSION || 'v1.31.0';
 
     var sm = info.SESSION_MODE || 'persistent';
     if (sm === 'temp' || sm === 'stale'){
@@ -2282,6 +2347,7 @@ html.nocss .card,html.nocss .bar{background:#fff!important;color:#16191e!importa
       if (!o.PROFILE) return;
       info = o;
       render();
+      renderSig();
     }).catch(function(){
       if (!info.PROFILE) toast('读取模块状态失败，请下拉重试', true);
     });
@@ -2665,6 +2731,7 @@ html.nocss .card,html.nocss .bar{background:#fff!important;color:#16191e!importa
     });
   });
   setSwitch($('swCF'), info.CHARGE_FULLSPEED === 'on');
+  renderSig();
   $('swCF').addEventListener('click', function(){
     if (busy) return;
     var next = info.CHARGE_FULLSPEED !== 'on';
@@ -3231,8 +3298,8 @@ html.nocss .card,html.nocss .bar{background:#fff!important;color:#16191e!importa
   } else {
     /* 只读预览时给出示例数据，方便查看界面结构 */
     info = {MODEL:'Xiaomi 15', DEVICE:'dada', SOC:'骁龙', GPU:'Adreno', OS:'OS4.0.1.0', ANDROID:'16', KERNEL:'6.6.30', ARCH:'arm64-v8a',
-            VERSION:'v1.30.1', PROFILE:'balanced', CC:'bbr', QDISC:'fq', RMEM:'6291456', TFO:'3',
-            DNS_MODE:'dotpub', WIFI:'auto', DATASAVER:'off', WATCHDOG:'on', UPDATE:'on', OTA_SPOOF:'off', CHARGE_BOOST:'off', CHARGE_FULLSPEED:'off',
+            VERSION:'v1.31.0', PROFILE:'balanced', CC:'bbr', QDISC:'fq', RMEM:'6291456', TFO:'3',
+            DNS_MODE:'dotpub', WIFI:'auto', DATASAVER:'off', WATCHDOG:'on', UPDATE:'on', OTA_SPOOF:'off', CHARGE_BOOST:'off', CHARGE_FULLSPEED:'off', SIG_STATE:'通过', SIG_TIME:'2026-12-05 10:00:00',
             JOYOSE:'ready', JOYOSE_DEV:'dada', CAP_BBR:'1', CAP_FQ:'1',
             AV:'on', AV_LAST:'2026-01-01 12:00:00', AV_FOUND:'0', AV_KILLED:'0', VIDEO:'on', VIDEO_HZ:'0', VIDEO_LONG_SAVE:'on', SAVER:'off', SAVER_COUNT:'2', SAVER_LIST:'com.tencent.mm,com.eg.android.AlipayGphone', CELL_TODAY:'18.6',
             CHARGE_LIMIT:'off', BAT_HEALTH:'96', BAT_DESIGN:'5000', BAT_FULL:'4800', BAT_CYCLE:'120',
@@ -3243,6 +3310,7 @@ html.nocss .card,html.nocss .bar{background:#fff!important;color:#16191e!importa
             GAMEENHANCE:'on', THERMAL_UNLOCK:'off',
             AUTOSWITCH:'off', UPDATECHECK:'on', LOG_LEVEL:'info'};
     render();
+    renderSig();
     loadLog();
   }
 })();
@@ -3299,5 +3367,6 @@ window.__UI_CAPTURE__ = {
   }, 6000);
 })();
 </script>
+<!-- H4OPT-KZUAU-ORIGIN-MARK-7C2F9A KzuAU 鱿鱼炖墨汁 -->
 </body>
 </html>

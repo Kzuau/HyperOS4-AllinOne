@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 通用硬件发现层：不依赖机型代号，按内核实际暴露的节点工作。
 #
 # 设计依据（参考社区里做得比较通用的几个调度项目：CuprumTurbo、AKTune、

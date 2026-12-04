@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 电池养护：真实容量/健康度读取 + 充电上限停充（减缓老化）
 #
 # 说明：电池不存在可"解锁"的隐藏容量。改 charge_full 只是骗电量计，

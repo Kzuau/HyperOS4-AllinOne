@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 系统层调优库：按配置档调整 IO、属性、触感、刷新率、温控与待机策略
 # 属性通过 resetprop 运行时写入（不落盘），重启自动恢复；
 # 原始值记录在 backup/props.bak，切换档位或重置时按记录还原。

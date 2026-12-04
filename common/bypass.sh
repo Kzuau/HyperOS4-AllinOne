@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 充电旁路：充电器直接给主板供电，电池不再充放电。
 #
 # 不同内核暴露的节点名不一样，这里按"能力探测"逐个尝试：

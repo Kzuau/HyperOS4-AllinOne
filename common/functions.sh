@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 澎湃OS 4 全能优化 · 公共函数库（网络协议栈部分）
 # 兼容 busybox ash / mksh / dash，不使用 bash 专有语法
 

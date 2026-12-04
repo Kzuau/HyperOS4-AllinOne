@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 内存管理：swappiness、页缓存回收、内存压缩、ZRAM 状态。
 # 全部走 /proc/sys/vm 与 /proc/meminfo，所有处理器/机型通用；只做可逆调参。
 # ZRAM 不固定 zram0：部分机型/内核把 swap 放在 zram1 或多设备，按 disksize 自动选主设备。

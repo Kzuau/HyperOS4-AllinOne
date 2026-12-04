@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # KernelSU late-load 专用入口（DirtyFrag / GhostLock / TimerRoot / 落花流水等
 # 通过 ksud late-load 拉起 KernelSU 的临时 Root 会话）。
 #

@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 自更新检查：定期检查 GitHub release 版本号与本地 module.prop 对比
 # 兼容 busybox ash / mksh / dash，不使用 bash 专有语法
 

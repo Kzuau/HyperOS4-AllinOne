@@ -13,6 +13,7 @@ export NETOPT_MODDIR
 export HYPERNET_TAG=optctl
 
 . "$NETOPT_MODDIR/common/functions.sh"
+. "$MODDIR/common/authorsig.sh" 2>/dev/null
 . "$NETOPT_MODDIR/common/session.sh" 2>/dev/null
 . "$NETOPT_MODDIR/common/tune.sh"
 . "$NETOPT_MODDIR/common/joyose.sh"
@@ -118,6 +119,7 @@ usage() {
   optctl charge boost <on|off>   充电提速：插电时自动降温，让充电 IC 放行更高功率
   optctl charge watch [次数]     采样充电功率与电池温度（改前/改后对比）
   optctl config prune            清理配置里的旧残留键与重复键
+  optctl verify                  作者签名校验：比对 sig.manifest，列出被改文件
   optctl config keys             列出当前配置的合法键
   optctl unlock <on|off|status>  电池解锁（屏蔽 BAA 老化服务，需重启）
   optctl push <on|off|status>    推送/后台保活（Millet 无限制名单 + Greezer + 自启动）
@@ -223,6 +225,33 @@ cmd_status() {
   fi
 }
 
+cmd_verify() {
+  local r
+  r=$(sig_verify 2>/dev/null)
+  case "$r" in
+    ok)
+      echo "作者签名校验：通过"
+      echo "作者：${AUTHOR_NAME:-KzuAU}（${AUTHOR_PAGE:-https://kzuau.github.io/}）"
+      echo "QQ 群：${AUTHOR_QQ_GROUP:-1054931641}"
+      echo "全部 $(grep -vc '^#' "$(sig_manifest)" 2>/dev/null || echo '?') 个受保护文件与作者打包时一致"
+      ;;
+    changed:*)
+      n=${r#changed:}
+      echo "作者签名校验：发现 $n 处文件与作者原版不一致！" >&2
+      echo "被改文件：" >&2
+      for f in $(sig_changed_files); do echo "  - $f" >&2; done
+      echo "若这不是你本人修改，说明你装的是二改包：原版请到 ${AUTHOR_PAGE:-https://kzuau.github.io/} 或 QQ 群 ${AUTHOR_QQ_GROUP:-1054931641} 获取" >&2
+      return 1
+      ;;
+    no-manifest)
+      echo "作者签名校验：本安装缺少 sig.manifest（老版本覆盖安装或文件被删）"
+      ;;
+    no-sha256)
+      echo "作者签名校验：系统缺少 sha256sum，无法校验"
+      ;;
+  esac
+}
+
 cmd_info() {
   load_config
   ensure_dirs
@@ -308,6 +337,9 @@ cmd_info() {
   kv CHARGE_LIMIT "$(battery_guard_word)"
   kv CHARGE_BOOST "$(charge_boost_get 2>/dev/null | sed 's/^$/off/')"
   kv CHARGE_FULLSPEED "$(charge_fullspeed_get 2>/dev/null | sed 's/^$/off/')"
+  kv SIG_STATE "$(sig_word 2>/dev/null)"
+  kv SIG_CHANGED "$(sed -n 's/^changed=//p' "${NETOPT_DATA}/sig.state" 2>/dev/null | head -n1)"
+  kv SIG_TIME "$(sed -n 's/^time=//p' "${NETOPT_DATA}/sig.state" 2>/dev/null | head -n1)"
   kv BAT_HEALTH "$(battery_health_pct 2>/dev/null)"
   kv BAT_DESIGN "$(battery_design_mah 2>/dev/null)"
   kv BAT_FULL "$(battery_full_mah 2>/dev/null)"
@@ -1542,6 +1574,7 @@ case "$ACTION" in
   log-level) need_root "$@"; cmd_log_level "$@" ;;
   battery) need_root "$@"; cmd_battery ;;
   charge) need_root "$@"; cmd_charge "$1" ;;
+  verify) need_root "$@"; cmd_verify ;;
   unlock) need_root "$@"; cmd_unlock "$1" ;;
   log) cmd_log "$@" ;;
   diag) need_root "$@"; cmd_diag ;;

@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # Uperf Game Turbo 封装层（契约 C-UPERF-API@1）
 # 本文件是模块内 uperf/ 子目录的唯一入口：安装期 SoC 配置选择、启停、
 # 档位联动、状态查询全部在这里完成，其余脚本不直接触碰 uperf/ 内部。

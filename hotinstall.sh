@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # KernelSU 热安装收尾：安装完成后模块文件与 WebUI 已立即可用，
 # 这里停掉旧守护并提交一次“临时会话应用”，避免用户为了看到效果再重启一次。
 #

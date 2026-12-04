@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 开机晚期（late_start service）：
 # 1) 连续重启保护（3 次内反复重启自动进安全模式）
 # 2) 复核并补写内核参数
@@ -36,6 +37,17 @@ export HYPERNET_TAG
 ensure_dirs
 load_config
 session_init service
+
+# 作者签名校验：开机静默比对清单，结果落 sig.state（控制台与 optctl verify 读取）
+if command -v sig_verify >/dev/null 2>&1; then
+  _sig_r=$(sig_verify 2>/dev/null)
+  case "$_sig_r" in
+    ok) log "作者签名校验通过：文件与原版一致" ;;
+    changed:*) log "作者签名校验：$_sig_r 个文件与原版不一致（optctl verify 查看清单）" ;;
+    no-manifest) log "作者签名清单缺失（老版本覆盖安装），跳过校验" ;;
+  esac
+  unset _sig_r
+fi
 find_resetprop >/dev/null 2>&1
 
 log "平台: $(soc_vendor) / $(gpu_vendor)，GED=$(cap_flag "${SOC_SYS:-/sys}/kernel/ged/hal/gpu_boost_level") KGSL=$(cap_flag "${SOC_SYS:-/sys}/class/kgsl/kgsl-3d0") MTK充电=$(cap_flag "${SOC_SYS:-/sys}/class/mtk_charger") 骁龙电池=$(cap_flag "${SOC_SYS:-/sys}/class/qcom-battery")"

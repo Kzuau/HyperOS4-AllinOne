@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # HyperOS 内部机制适配库：后台保活（Millet/Greezer/Aurogon）、PowerKeeper 后台留存、
 # 幽灵进程上限、Doze 白名单、GMS 待机、广告/统计组件精简。
 #

@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 安装阶段：只做环境自检、目录与权限准备，不改任何系统参数
 # 持久 Root 在开机阶段生效；临时 Root 由 late-load / hotinstall / temp-run 在会话内应用；卸载即可完整还原
 

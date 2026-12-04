@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<!-- 作者：KzuAU（鱿鱼炖墨汁）· 原版模块 · 二改分发须保留署名 https://kzuau.github.io/ H4OPT-KZUAU-ORIGIN-MARK-7C2F9A -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
@@ -48,6 +49,11 @@
   <button class="ghost" data-cmd="update-on">屏蔽系统更新</button>
   <button class="ghost" data-cmd="update-off">恢复系统更新</button>
   <button class="ghost" data-cmd="reload">刷新本页数据</button>
+</div>
+
+<div class="box">
+  <h2>作者签名</h2>
+  <div id="sigLite"><div class="kv"><b>状态</b><span>正在读取…</span></div></div>
 </div>
 
 <div class="box">
@@ -136,7 +142,7 @@
         $('statBox').textContent = '读不到模块状态：' + (r.stderr || ('errno ' + r.errno)) + '\n\n如果这一行也在，说明桥接能执行命令，但 optctl 没返回内容，请检查模块是否完整安装。';
         return;
       }
-      var keys = ['VERSION','PROFILE','SESSION_MODE','UPDATE','SMART_FPS','VIDEO','CC','QDISC'];
+      var keys = ['VERSION','PROFILE','SESSION_MODE','UPDATE','SMART_FPS','VIDEO','CC','QDISC','SIG_STATE'];
       var got = {};
       out.split('\n').forEach(function(l){
         var i = l.indexOf('=');
@@ -145,6 +151,13 @@
       var rows = [];
       keys.forEach(function(k){ if (got[k] != null) rows.push(k + '  ' + got[k]); });
       $('statBox').textContent = rows.length ? rows.join('\n') : out.slice(0, 900);
+      var sl = $('sigLite');
+      if (sl){
+        var st = got.SIG_STATE || '待校验';
+        var bad = /改动/.test(st);
+        sl.innerHTML = '<div class="kv"><b>状态</b><span style="color:' + (bad ? '#c81e1e;font-weight:700' : '#1a7a2e;font-weight:700') + '">' + st + '</span></div>' +
+          (bad ? '<div class="kv"><b>说明</b><span>非本人修改即为二改包，原版见 GitHub 主页</span></div>' : '');
+      }
     });
   }
 

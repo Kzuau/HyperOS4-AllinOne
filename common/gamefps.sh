@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 游戏帧率全开：识别到游戏在前台时，把显示刷新、PowerKeeper 降帧、调度下限
 # 全部拉到设备自身能给的最高档，退出游戏后按当前档位还原。
 #

@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 温度墙：在任意机型上按"内核实际暴露的 thermal zone"判断 SoC 温度，
 # 超过用户设定的阈值就把各 CPU 簇上限压到当前档位上限的 70%，回落 4℃ 自动恢复。
 #

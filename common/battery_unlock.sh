@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# [作者标记 H4OPT-KZUAU-ORIGIN] KzuAU（鱿鱼炖墨汁）原版文件 · 二改分发须保留署名与来源 https://kzuau.github.io/
 # 电池解锁：拦截小米 BAA 老化服务（锁压锁容），恢复出厂充电电压/容量窗口
 #
 # 参考了 XiaomiBatteryUnlock / 解除米系电池锁压锁容 两个模块的实现思路：
