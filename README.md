@@ -1,6 +1,6 @@
 # 澎湃OS 4 全能优化 · HyperOS4-AllinOne
 
-[![Version](https://img.shields.io/badge/version-v1.30.1-2f6fed)](https://github.com/Kzuau/HyperOS4-AllinOne/releases)
+[![Version](https://img.shields.io/badge/version-v1.30.1-2f6fed)](https://github.com/Kzuau/HyperOS4-AllinOne)
 [![License](https://img.shields.io/badge/license-MIT-green)](#license)
 [![Root](https://img.shields.io/badge/Root-KernelSU%20%7C%20APatch%20%7C%20Magisk-orange)]()
 [![Platform](https://img.shields.io/badge/Android-arm64-teal)]()
