@@ -129,10 +129,12 @@
   .contact-card .btn{width:100%;max-width:260px;margin-top:6px}
 
   /* footer */
-  footer{margin:64px 0 32px;text-align:center}
-  footer .links{display:flex;flex-wrap:wrap;gap:18px;justify-content:center;margin-bottom:16px}
-  footer .links a{font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase;text-decoration:none}
-  footer p{color:#2b2b2b;font-size:13px;line-height:1.6}
+  footer{margin:64px 0 32px;padding-top:28px;border-top:3px solid var(--color-ink);text-align:center}
+  .footer-links{display:flex;flex-wrap:wrap;gap:18px;justify-content:center;margin-bottom:20px}
+  .footer-links a{font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase;text-decoration:none}
+  .footer-meta{display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:center;margin-bottom:16px;font-size:13.5px;color:#2b2b2b}
+  .footer-meta span{white-space:nowrap}
+  .footer-disclaimer{max-width:560px;margin:0 auto;font-size:12.5px;color:#6b7280;line-height:1.6}
 
   /* ---------- responsive ---------- */
   @media (max-width:880px){
@@ -284,13 +286,17 @@
 </section>
 
 <footer class="wrap">
-  <div class="links">
+  <div class="footer-links">
     <a href="https://github.com/Kzuau/HyperOS4-AllinOne" target="_blank" rel="noopener">源码仓库</a>
     <a href="https://kzuau.github.io/" target="_blank" rel="noopener">作者主页</a>
     <a href="https://www.coolapk.com/u/45405128" target="_blank" rel="noopener">酷安</a>
   </div>
-  <p>QQ 群：1054931641　·　作者 QQ：1218865314　·　作者：KzuAU（鱿鱼炖墨汁）</p>
-  <p style="margin-top:8px">本模块仅在运行期调整内核参数与系统设置项，不修改系统分区；刷入与使用的后果由使用者自行承担。</p>
+  <div class="footer-meta">
+    <span>QQ 群：1054931641</span>
+    <span>作者 QQ：1218865314</span>
+    <span>作者：KzuAU（鱿鱼炖墨汁）</span>
+  </div>
+  <p class="footer-disclaimer">本模块仅在运行期调整内核参数与系统设置项，不修改系统分区；刷入与使用的后果由使用者自行承担。</p>
 </footer>
 
 </body>
