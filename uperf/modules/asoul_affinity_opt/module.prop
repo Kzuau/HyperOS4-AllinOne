@@ -1,0 +1,7 @@
+id=asoul_affinity_opt
+name=A-SOUL Games Optimization
+version=Shiroko
+versionCode=282
+author=nakixii
+description=Game threads tweaker for Android.
+updateJson=https://github.com/nakixii/Magisk_AsoulOpt/raw/main/AsoulOpt.json

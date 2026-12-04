@@ -1,0 +1,1568 @@
+#!/system/bin/sh
+# 澎湃OS 4 全能优化 · 统一控制台
+#
+# 常用（需 root）：
+#   sh optctl status
+#   sh optctl apply balanced
+#   sh optctl apply powersave
+#   sh optctl dns dotpub
+#   sh optctl reset
+
+NETOPT_MODDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+export NETOPT_MODDIR
+export HYPERNET_TAG=optctl
+
+. "$NETOPT_MODDIR/common/functions.sh"
+. "$NETOPT_MODDIR/common/session.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/tune.sh"
+. "$NETOPT_MODDIR/common/joyose.sh"
+. "$NETOPT_MODDIR/common/update.sh"
+. "$NETOPT_MODDIR/common/av.sh"
+. "$NETOPT_MODDIR/common/appwatch.sh"
+. "$NETOPT_MODDIR/common/datasaver.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/battery.sh"
+. "$NETOPT_MODDIR/common/battery_unlock.sh"
+. "$NETOPT_MODDIR/common/hyperos.sh"
+. "$NETOPT_MODDIR/common/uperf.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/custom.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/autoswitch.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/updatecheck.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/gamefps.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/daemon.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/thermalguard.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/displaymgr.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/maintain.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/dynrefresh.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/bypass.sh" 2>/dev/null
+. "$NETOPT_MODDIR/common/mem.sh" 2>/dev/null
+
+APPLY_STATE_FILE="$NETOPT_DATA/apply.state"
+
+apply_state_get() {
+  [ -f "$APPLY_STATE_FILE" ] || { printf 'idle'; return 0; }
+  as_st=$(sed -n 's/^state=//p' "$APPLY_STATE_FILE" 2>/dev/null | head -n 1)
+  # 后台任务被管理器掐断时状态会永久停在 running，控制台就会一直转圈。
+  # 超过 3 分钟没有心跳，一律当作 stale，让界面收尾。
+  if [ "$as_st" = "running" ]; then
+    as_ts=$(sed -n 's/^ts=//p' "$APPLY_STATE_FILE" 2>/dev/null | head -n 1)
+    as_now=$(date '+%s' 2>/dev/null)
+    case "$as_ts" in ''|*[!0-9]*) ;; *)
+      if [ -n "$as_now" ] && [ $((as_now - as_ts)) -gt 180 ]; then
+        printf 'stale'
+        return 0
+      fi
+      ;;
+    esac
+  fi
+  printf '%s' "${as_st:-idle}"
+}
+
+apply_state_set() {
+  ensure_dirs
+  {
+    printf 'state=%s\n' "$1"
+    printf 'mode=%s\n' "$2"
+    printf 'pid=%s\n' "$3"
+    printf 'ts=%s\n' "$(date '+%s' 2>/dev/null)"
+    printf 'updated=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+  } > "$APPLY_STATE_FILE" 2>/dev/null
+}
+
+usage() {
+  cat <<EOF
+澎湃OS 4 全能优化 控制台
+
+  optctl status                  查看完整状态
+  optctl info                    机器可读状态（KEY=VALUE，界面读取用）
+  optctl state                   轻量状态（档位 / 应用进度，轮询用）
+  optctl profiles                列出全部档位
+  optctl sched status            频率组 / GPU 节点（通用硬件发现）
+  optctl sched reset             还原全部 CPU/GPU 频率改动
+  optctl tguard status|set <值>  温度墙状态 / 设定阈值(off|36-50)
+  optctl display status          刷新率 / 动画 / 密度 / 字体
+  optctl display rate-max <值>   刷新率上限(auto|60|90|120|144|165)
+  optctl display rate-min <值>   刷新率下限(auto|60|90|120)
+  optctl display anim <值>       动画速度(0.5|1|1.5|2)
+  optctl display dpi <值>        屏幕密度(default|280-720)
+  optctl display font <值>       字体缩放(small|standard|large)
+  optctl display reset           显示项恢复默认
+  optctl dynrefresh status       动态刷新状态（触摸升最高 / 静止降下限）
+  optctl dynrefresh on|off       开 / 关动态刷新
+  optctl dynrefresh min|max|idle|hold <值>
+  optctl bypass status           充电旁路状态（节点自动探测）
+  optctl bypass on|off           开 / 关充电旁路（重启自动关闭）
+  optctl mem status              内存 / ZRAM / swappiness 状态
+  optctl mem swappiness|pressure <值>   内存换页与缓存压力
+  optctl mem reclaim|compact|reset      回收页缓存 / 内存压缩 / 还原
+  optctl maint status            维护页状态（TRIM/内存/ZRAM/缓存）
+  optctl maint trim|drop|clean   存储TRIM / 回收内存 / 清理应用缓存
+  optctl apply <档位> [--boot]   应用档位: balanced | powersave | performance | gaming
+  optctl apply <档位> --bg       后台应用档位（控制台用，立即返回）
+  optctl dns <模式>             私有 DNS: dotpub | alidns | cloudflare | google | system | <域名>
+  optctl wifi-power <on|off|auto>
+  optctl data-saver <on|off>
+  optctl saver list|add <包名>|del <包名>|apply|clear
+  optctl video hz 0|60|90|120|longsave on|off
+  optctl watchdog <on|off>
+  optctl update-block <on|off|status> 屏蔽/恢复系统更新（移除更新客户端 + 拦截其出网）
+  optctl update-spoof <on|off|status> 版本号伪装（可选，仅开机早期生效，临时 Root 不生效）
+  optctl joyose <apply|restore>  Joyose 云控定制
+  optctl av <scan|on|off|status> 安全查杀（自动扫描，高危进程强制停止）
+  optctl video <on|off|status>   视频应用适配（前台视频 App 按上限放开并压制后台）
+  optctl power <status|smartfps auto|on|off>  功耗检查与智能刷新策略
+  optctl video killbg <on|off>   视频模式时是否清理后台进程
+  optctl battery                 电池真实容量 / 健康度 / 充电上限
+  optctl charge <off|60-95>      设置充电上限（到点停充，减缓老化）
+  optctl charge diag             诊断充电：谁在限制功率、快充链路是否在
+  optctl charge repair           修复被模块/温控停掉的快充链路
+  optctl charge boost <on|off>   充电提速：插电时自动降温，让充电 IC 放行更高功率
+  optctl charge watch [次数]     采样充电功率与电池温度（改前/改后对比）
+  optctl config prune            清理配置里的旧残留键与重复键
+  optctl config keys             列出当前配置的合法键
+  optctl unlock <on|off|status>  电池解锁（屏蔽 BAA 老化服务，需重启）
+  optctl push <on|off|status>    推送/后台保活（Millet 无限制名单 + Greezer + 自启动）
+  optctl telemetry <on|off|status> 精简广告与统计组件（MSA + 统计守护）
+  optctl uperf <on|off|status>  Uperf 动态调度（per-app 性能调度引擎）
+  optctl gameenhance <on|off|status> 游戏增强（视频/音频/触感优化属性）
+  optctl thermal <on|off|status> 温控解锁（解除温控限制，注意发热风险）
+  optctl autoswitch <on|off|status|rules> 自动切档（按时段/电量/前台应用自动切换档位）
+  optctl autoswitch rules 07:00=balanced,22:00=powersave  设置时段规则
+  optctl updatecheck <now|status|on|off|repo> 自更新检查（对比 GitHub release 版本号）
+  optctl updatecheck repo <owner/repo>   配置更新源（留空清除）
+  optctl log-level <debug|info|warn|error> 日志分级（即时切换输出门槛）
+  optctl log [行数]              查看运行日志
+  optctl diag                    稳定性诊断（重启计数 / 崩溃缓冲 / 最近日志）
+  optctl safe-mode on|off|status 连续重启保护的安全模式
+  optctl gamerate on|off|status  游戏帧率全开（进游戏拉满刷新与调度）
+  optctl game status|list|now|add 游戏识别清单与当前状态
+  optctl game power on|off        游戏中是否放开 CPU/GPU 频率上限
+  optctl session status          临时 Root 会话状态 / 提权来源 / 已应用
+  optctl session apply [--bg]    立即重跑一次运行期应用（不重启）
+  optctl session stop            停止会话守护（保留已写入改动）
+  optctl session restore         还原会话改动并清除会话标记
+  optctl reset                   还原全部改动
+  optctl version
+EOF
+}
+
+need_root() {
+  if [ "$(id -u 2>/dev/null)" != "0" ]; then
+    echo "需要 root 权限，请使用: su -c 'sh $NETOPT_MODDIR/optctl $*'" >&2
+    exit 1
+  fi
+}
+
+root_impl() {
+  if command -v session_root_name >/dev/null 2>&1; then
+    session_root_name
+    return 0
+  fi
+  if [ -n "$KSU" ] || [ -d /data/adb/ksu ]; then
+    printf '%s' 'KernelSU'
+  elif [ -n "$APATCH" ] || [ -d /data/adb/ap ]; then
+    printf '%s' 'APatch'
+  elif [ -n "$MAGISK_VER" ] || [ -d /data/adb/magisk ]; then
+    printf '%s' 'Magisk'
+  else
+    printf '%s' 'Root'
+  fi
+}
+
+# SoC 平台识别：读取硬件标识，输出 骁龙 / 天玑 / 其它
+# 统一输出 KEY=VALUE，值里不出现换行
+kv() {
+  printf '%s=%s\n' "$1" "$2"
+}
+
+cap_bbr() {
+  cc_avail=$(sysctl_get net.ipv4.tcp_available_congestion_control 2>/dev/null)
+  case " $cc_avail " in
+    *" bbr "*) printf '%s' '1' ;;
+    *) printf '%s' '0' ;;
+  esac
+}
+
+cap_fq() {
+  if [ -d /sys/module/sch_fq ] || [ -d /sys/module/fq ]; then
+    printf '%s' '1'
+  else
+    printf '%s' '0'
+  fi
+}
+
+cmd_status() {
+  load_config
+  ensure_dirs
+  find_resetprop >/dev/null 2>&1
+  print_status
+  echo "系统档位  : ${NETOPT_PROFILE}"
+  echo "显示刷新  : 本机最高 $(refresh_max)Hz，当前峰值 $(settings get system peak_refresh_rate 2>/dev/null)"
+  echo "更新屏蔽  : $(update_is_on)"
+  echo "云控定制  : $(joyose_status_word)（机型: $(joyose_device_name)）"
+  echo "运行实现  : $(root_impl)"
+  session_detect status
+  echo "会话模式  : ${SESSION_MODE}（${SESSION_ROOT}）"
+  echo "会话说明  : ${SESSION_NOTE}"
+  echo "硬件平台  : $(soc_vendor) / $(gpu_vendor)"
+  echo "视频适配  : $(appwatch_state_word)（间隔 ${NETOPT_APWATCH_INTERVAL}s）"
+  echo "推送保活  : $(push_state_word)（保活包 $(printf '%s' "$NETOPT_PUSH_PKGS" | wc -w | tr -d ' ') 个）"
+  echo "广告精简  : $(telemetry_state_word)  幽灵进程上限: $(phantom_current)"
+  bu_s=$(bu_status_summary)
+  echo "电池解锁  : $(bu_state_word)（HAL: $(printf '%s' "$bu_s" | cut -d'|' -f1)，容量上报 $(printf '%s' "$bu_s" | cut -d'|' -f2)%）"
+  bh=$(battery_health_pct 2>/dev/null); bd=$(battery_design_mah 2>/dev/null); bf=$(battery_full_mah 2>/dev/null)
+  if [ -n "$bh" ]; then
+    echo "电池养护  : 上限 $(battery_guard_word)，健康度 ${bh}%（${bf:-?}/${bd:-?}mAh，循环 $(battery_cycle_count 2>/dev/null) 次）"
+  else
+    echo "电池养护  : 上限 $(battery_guard_word)（电池节点不可读）"
+  fi
+  av_last_t=$(av_last_field time); av_last_f=$(av_last_field found); av_last_k=$(av_last_field killed)
+  if [ -n "$av_last_t" ]; then
+    echo "安全查杀  : $(av_state_word)（上次 $av_last_t，发现 ${av_last_f:-0} 项，强停 ${av_last_k:-0} 个）"
+  else
+    echo "安全查杀  : $(av_state_word)（尚未扫描）"
+  fi
+}
+
+cmd_info() {
+  load_config
+  ensure_dirs
+  find_resetprop >/dev/null 2>&1
+  session_detect info
+
+  info_ver=$(grep -E '^version=' "$NETOPT_MODDIR/module.prop" 2>/dev/null | cut -d= -f2)
+  info_author=$(grep -E '^author=' "$NETOPT_MODDIR/module.prop" 2>/dev/null | cut -d= -f2)
+
+  kv APP_NAME "澎湃OS 4 全能优化"
+  kv VERSION "${info_ver:-未知}"
+  kv AUTHOR "${info_author:-KzuAU（鱿鱼炖墨汁）}"
+  kv ROOT "$(root_impl)"
+  session_status_kv
+  kv MODEL "$(getprop ro.product.model 2>/dev/null)"
+  kv DEVICE "$(getprop ro.product.device 2>/dev/null)"
+  kv SOC "$(soc_vendor)"
+  kv GPU "$(gpu_vendor)"
+  kv OS "$(getprop ro.mi.os.version.name 2>/dev/null)"
+  kv ANDROID "$(getprop ro.build.version.release 2>/dev/null)"
+  kv KERNEL "$(uname -r 2>/dev/null)"
+  kv ARCH "$(getprop ro.product.cpu.abi 2>/dev/null)"
+  kv PROFILE "$NETOPT_PROFILE"
+  kv APPLY_STATE "$(apply_state_get)"
+  kv APPLY_MODE "$( [ -f "$APPLY_STATE_FILE" ] && sed -n 's/^mode=//p' "$APPLY_STATE_FILE" 2>/dev/null | head -n 1 )"
+  kv SAFE_MODE "${NETOPT_SAFE_MODE:-0}"
+  kv GAME_FPS "${NETOPT_GAME_FPS:-on}"
+  kv GAME_ACTIVE "$(gf_game_active 2>/dev/null && printf 1 || printf 0)"
+  kv GAME_NOW "$(gf_current 2>/dev/null)"
+  kv GAME_MAX_HZ "$(refresh_max 2>/dev/null)"
+  kv GAME_FULL_POWER "${NETOPT_GAME_FULL_POWER:-on}"
+  kv GAME_TEMP_STAGE "$(cat "$NETOPT_DATA/game.thermal" 2>/dev/null)"
+  kv SAVER "$NETOPT_DATA_SAVER"
+  kv SAVER_COUNT "$(ds_whitelist_count)"
+  kv SAVER_LIST "$NETOPT_SAVER_WHITELIST"
+  kv CELL_TODAY "$(ds_today_mb)"
+  kv VIDEO_HZ "$NETOPT_VIDEO_HZ"
+  kv VIDEO_LONG_SAVE "$NETOPT_VIDEO_LONG_SAVE"
+  kv UPERF "$NETOPT_UPERF"
+  if command -v uperf_status >/dev/null 2>&1; then
+    _ufo=$(uperf_status)
+    kv UPERF_RUNNING "$(printf '%s\n' "$_ufo" | sed -n 's/^running=//p')"
+    kv UPERF_MODE "$(printf '%s\n' "$_ufo" | sed -n 's/^modefile=//p')"
+  fi
+  if command -v asoul_status >/dev/null 2>&1; then
+    _aso=$(asoul_status)
+    kv ASOUL_INSTALLED "$(printf '%s\n' "$_aso" | sed -n 's/^installed=//p')"
+    kv ASOUL_RUNNING "$(printf '%s\n' "$_aso" | sed -n 's/^running=//p')"
+    kv ASOUL_VERSION "$(printf '%s\n' "$_aso" | sed -n 's/^version=//p')"
+  fi
+  kv DAEMON "$(daemon_running 2>/dev/null && printf running || printf stopped)"
+  kv REFRESH_MAX "$(refresh_max)"
+  kv REFRESH_PEAK "$(settings get system peak_refresh_rate 2>/dev/null)"
+  kv REFRESH_MIN "$(settings get system min_refresh_rate 2>/dev/null)"
+  kv SMART_FPS "$(settings get system is_smart_fps 2>/dev/null)"
+  kv SMART_FPS_MODE "${NETOPT_SMART_FPS:-auto}"
+  kv CC "$(sysctl_get net.ipv4.tcp_congestion_control 2>/dev/null)"
+  kv QDISC "$(sysctl_get net.core.default_qdisc 2>/dev/null)"
+  kv RMEM "$(sysctl_get net.core.rmem_max 2>/dev/null)"
+  kv WMEM "$(sysctl_get net.core.wmem_max 2>/dev/null)"
+  kv TFO "$(sysctl_get net.ipv4.tcp_fastopen 2>/dev/null)"
+  kv DNS_MODE "$NETOPT_DNS"
+  kv DNS_SPEC "$(settings get global private_dns_specifier 2>/dev/null)"
+  kv DNS_STATE "$(settings get global private_dns_mode 2>/dev/null)"
+  kv WIFI "$NETOPT_WIFI_MODE"
+  kv WIFI_EFFECT "$(wifi_effective_mode)"
+  kv DATASAVER "$NETOPT_DATA_SAVER"
+  kv WATCHDOG "$NETOPT_WATCHDOG"
+  kv UPDATE "$(update_is_on)"
+  kv OTA_SPOOF "${NETOPT_OTA_SPOOF:-off}"
+  kv JOYOSE "$(joyose_status_word)"
+  kv JOYOSE_DEV "$(joyose_device_name)"
+  kv AV "$(av_state_word)"
+  kv AV_LAST "$(av_last_field time)"
+  kv AV_FOUND "$(av_last_field found)"
+  kv AV_KILLED "$(av_last_field killed)"
+  kv VIDEO "$(appwatch_state_word)"
+  kv VIDEO_KILLBG "${NETOPT_APWATCH_KILLBG:-on}"
+  kv PK_FPS "${NETOPT_PK_FPS:-on}"
+  kv PUSH "$(push_state_word)"
+  kv TELEMETRY "$(telemetry_state_word)"
+  kv PHANTOM "$(phantom_current)"
+  kv CHARGE_LIMIT "$(battery_guard_word)"
+  kv CHARGE_BOOST "$(charge_boost_get 2>/dev/null | sed 's/^$/off/')"
+  kv CHARGE_FULLSPEED "$(charge_fullspeed_get 2>/dev/null | sed 's/^$/off/')"
+  kv BAT_HEALTH "$(battery_health_pct 2>/dev/null)"
+  kv BAT_DESIGN "$(battery_design_mah 2>/dev/null)"
+  kv BAT_FULL "$(battery_full_mah 2>/dev/null)"
+  kv BAT_CYCLE "$(battery_read cycle_count 2>/dev/null)"
+  kv BAT_TEMP "$(battery_temp_c 2>/dev/null)"
+  info_bu=$(bu_status_summary)
+  kv UNLOCK "$(bu_state_word)"
+  kv UNLOCK_HAL "$(printf '%s' "$info_bu" | cut -d'|' -f1)"
+  kv UNLOCK_FCC "$(printf '%s' "$info_bu" | cut -d'|' -f2)"
+  kv GAMEENHANCE "${NETOPT_GAMEENHANCE:-on}"
+  kv THERMAL_UNLOCK "${NETOPT_THERMAL_UNLOCK:-off}"
+  kv AUTOSWITCH "${NETOPT_AUTOSWITCH:-off}"
+  kv UPDATECHECK "${NETOPT_UPDATECHECK:-on}"
+  kv LOG_LEVEL "${NETOPT_LOG_LEVEL:-info}"
+  kv CAP_KGSL "$(cap_flag "${SOC_SYS:-/sys}/class/kgsl/kgsl-3d0")"
+  kv CAP_MTK_GED "$(cap_flag "${SOC_SYS:-/sys}/kernel/ged/hal/gpu_boost_level")"
+  kv CAP_MTK_CHARGER "$(cap_flag "${SOC_SYS:-/sys}/class/mtk_charger")"
+  kv CAP_XM_POWER "$(cap_flag "${SOC_SYS:-/sys}/class/xm_power")"
+  kv CAP_QCOM_BATT "$(cap_flag "${SOC_SYS:-/sys}/class/qcom-battery")"
+  kv CAP_BMS "$(cap_flag "${SOC_SYS:-/sys}/class/power_supply/bms")"
+  kv CAP_CHARGE_CTL "$( [ -n "$(battery_ctl_path 2>/dev/null)" ] && printf 1 || printf 0 )"
+  kv CAP_BBR "$(cap_bbr)"
+  kv CAP_FQ "$(cap_fq)"
+  kv DATA_DIR "$NETOPT_DATA"
+}
+
+# 轻量状态：控制台轮询用，只读配置与状态文件，不碰系统服务
+cmd_state() {
+  load_config
+  printf 'PROFILE=%s\n' "$NETOPT_PROFILE"
+  printf 'APPLY_STATE=%s\n' "$(apply_state_get)"
+  printf 'APPLY_MODE=%s\n' "$( [ -f "$APPLY_STATE_FILE" ] && sed -n 's/^mode=//p' "$APPLY_STATE_FILE" 2>/dev/null | head -n 1 )"
+  printf 'SAFE_MODE=%s\n' "${NETOPT_SAFE_MODE:-0}"
+  printf 'DAEMON=%s\n' "$(daemon_running 2>/dev/null && printf running || printf stopped)"
+}
+
+cmd_profiles() {
+  echo "可用档位："
+  for pf in "$NETOPT_MODDIR"/profiles/*.conf; do
+  [ -f "$pf" ] || continue
+    pf_n=$(basename "$pf" .conf)
+    pf_desc=$(sed -n '2p' "$pf" 2>/dev/null | sed 's/^# *//')
+    printf '  %-12s %s\n' "$pf_n" "$pf_desc"
+  done
+}
+
+cmd_apply() {
+  pf_target="$1"
+  pf_flag="$2"
+  pf_flag2="$3"
+  [ -n "$pf_target" ] || pf_target=balanced
+  if [ ! -f "$NETOPT_MODDIR/profiles/$pf_target.conf" ]; then
+    echo "档位不存在: $pf_target" >&2
+    cmd_profiles
+    exit 1
+  fi
+
+  # --bg：只写配置并交给后台执行，立即返回。
+  # 控制台每个按钮都同步跑完整个应用流程（resetprop / dumpsys / pm / sqlite），
+  # 单次 5~20 秒，界面只能干等——这就是"切换档位要卡一会儿"的原因。
+  case "$pf_flag$pf_flag2" in
+    *--bg*)
+      load_config
+      NETOPT_PROFILE="$pf_target"
+      save_config
+      apply_state_set running "$pf_target" ""
+      sh "$NETOPT_MODDIR/optctl" apply "$pf_target" >/dev/null 2>&1 &
+      # 只记 pid 到独立文件：后台任务可能已经写完 done，这里再写一次状态
+      # 会把它盖回 running，控制台就只能一直转圈
+      printf '%s\n' "$!" > "$NETOPT_DATA/apply.pid" 2>/dev/null
+      echo "已提交: $pf_target（后台执行中，稍后自动完成）"
+      return 0
+      ;;
+  esac
+
+  load_config
+  find_resetprop >/dev/null 2>&1
+  NETOPT_PROFILE="$pf_target"
+  if [ "$pf_flag" = "--boot" ]; then
+    save_config
+    echo "已写入开机档位: $pf_target（重启后生效）"
+    return 0
+  fi
+  apply_state_set running "$pf_target" "$$"
+  log "===== 切换到档位: $pf_target ====="
+  apply_profile "$pf_target"
+  apply_system_tune "$pf_target"
+  apply_wifi_powersave "$(wifi_effective_mode)"
+  # 游戏增强联动：档位目标状态与当前不同时自动切换
+  if [ "$NETOPT_GAMEENHANCE_TARGET" != "$NETOPT_GAMEENHANCE" ]; then
+    NETOPT_GAMEENHANCE="$NETOPT_GAMEENHANCE_TARGET"
+    if [ "$NETOPT_GAMEENHANCE" = "on" ]; then
+      command -v gameenhance_apply >/dev/null 2>&1 && gameenhance_apply
+      log "游戏增强: 档位联动开启"
+    else
+      command -v custom_restore >/dev/null 2>&1 && custom_restore
+      # 这里以前还会跑 dm_reset_all：它把 peak/min_refresh_rate 删掉、密度和动画缩放归 1，
+      # 而 apply_profile 刚刚按档位写好显示设置，等于切一次档就把用户的高刷/密度设置擦掉。
+      # 显示归位只由「全部还原」和显示页自己负责。
+      if [ "$NETOPT_THERMAL_UNLOCK" = "on" ]; then
+        command -v thermal_apply >/dev/null 2>&1 && thermal_apply
+      fi
+      log "游戏增强: 档位联动关闭"
+    fi
+  fi
+  # 温控解锁联动：档位目标状态与当前不同时自动切换
+  if [ "$NETOPT_THERMAL_TARGET" != "$NETOPT_THERMAL_UNLOCK" ]; then
+    NETOPT_THERMAL_UNLOCK="$NETOPT_THERMAL_TARGET"
+    if [ "$NETOPT_THERMAL_UNLOCK" = "on" ]; then
+      command -v thermal_apply >/dev/null 2>&1 && thermal_apply
+      log "温控解锁: 档位联动开启"
+    else
+      command -v custom_restore >/dev/null 2>&1 && custom_restore
+      if [ "$NETOPT_GAMEENHANCE" = "on" ]; then
+        command -v gameenhance_apply >/dev/null 2>&1 && gameenhance_apply
+      fi
+      command -v thermal_off >/dev/null 2>&1 && thermal_off
+      log "温控解锁: 档位联动关闭"
+    fi
+  fi
+  # Uperf 档位联动：balanced→balance 等映射由封装层处理，未运行时静默跳过
+  command -v uperf_set_profile >/dev/null 2>&1 && uperf_set_profile "$pf_target"
+  save_config
+  save_state
+  apply_state_set done "$pf_target" ""
+  # 云控复核放到异步：它要 pm/am 冷启动 + 等数据库，最长数秒，
+  # 同步跑会把"档位已生效"一起拖住，界面只能干等。
+  if [ "$NETOPT_JOYOSE_SYNC" = "1" ]; then
+    case "$NETOPT_JOYOSE" in
+      on|auto) joyose_refresh_bg ;;
+    esac
+  fi
+  echo "已应用档位: $pf_target"
+  echo "说明: 内核参数即时生效，正在运行的 App 需重新建连才走新参数"
+}
+
+# 后台复核云控：带 pid 锁，避免连续切档时两个 sqlite 写同一张表
+joyose_refresh_bg() {
+  jr_lock="$NETOPT_DATA/joyose.lock"
+  if [ -f "$jr_lock" ]; then
+    jr_old=$(cat "$jr_lock" 2>/dev/null)
+    case "$jr_old" in
+      ''|*[!0-9]*) : ;;
+      *) kill -0 "$jr_old" 2>/dev/null && return 0 ;;
+    esac
+  fi
+  ( joyose_apply >/dev/null 2>&1; rm -f "$jr_lock" 2>/dev/null ) &
+  printf '%s\n' "$!" > "$jr_lock" 2>/dev/null
+  log "云控: 已在后台按档位复核（不阻塞界面）"
+  return 0
+}
+
+cmd_asoul() {
+  load_config
+  case "$1" in
+    status) asoul_status ;;
+    on)
+      command -v asoul_install >/dev/null 2>&1 && asoul_install >/dev/null 2>&1
+      asoul_enable
+      if asoul_running; then
+        echo "A-SOUL 线程优化: 已开启（守护运行中）"
+      else
+        echo "A-SOUL 线程优化: 已开启，但守护未起来（可能 data 尚未解密或二进制缺失）"
+      fi
+      ;;
+    off)
+      asoul_disable
+      echo "A-SOUL 线程优化: 已关闭（守护已停止，重启后也不再启动）"
+      ;;
+    reinstall)
+      asoul_install && echo "A-SOUL 线程优化: 已重新安装" || echo "A-SOUL 线程优化: 安装失败（缺少内置安装包）" >&2
+      ;;
+    *)
+      echo "用法: optctl asoul status|on|off|reinstall" >&2
+      exit 1
+      ;;
+  esac
+}
+
+cmd_dns() {
+  [ -n "$1" ] || { echo "请指定 DNS 模式" >&2; exit 1; }
+  load_config
+  apply_dns "$1"
+  save_config
+  echo "私有 DNS: $NETOPT_DNS"
+}
+
+cmd_wifi_power() {
+  case "$1" in
+    on|off|auto) : ;;
+    *) echo "用法: optctl wifi-power on|off|auto" >&2; exit 1 ;;
+  esac
+  load_config
+  NETOPT_WIFI_MODE="$1"
+  apply_wifi_powersave "$1"
+  save_config
+  echo "WiFi 省电: $1"
+}
+
+cmd_saver() {
+  load_config
+  case "$1" in
+    list|'')
+      echo "流量节省白名单（$(ds_whitelist_count) 项）:"
+      ds_whitelist_lines | while IFS='|' read -r sv_pkg sv_uid; do
+        printf '  %-34s uid=%s\n' "$sv_pkg" "$sv_uid"
+      done
+      echo "系统下发状态: $( [ -f "$DS_STATE" ] && wc -l < "$DS_STATE" | tr -d ' ' || echo 0 ) 个 UID"
+      echo "流量节省: ${NETOPT_DATA_SAVER}"
+      ;;
+    add)
+      [ -n "$2" ] || { echo "用法: optctl saver add <包名>" >&2; exit 1; }
+      ds_add "$2"
+      ;;
+    del|remove)
+      [ -n "$2" ] || { echo "用法: optctl saver del <包名>" >&2; exit 1; }
+      ds_del "$2"
+      ;;
+    set)
+      [ -n "$2" ] || { echo "用法: optctl saver set \"pkg1,pkg2\"" >&2; exit 1; }
+      sv_bad=""
+      for sv_pkg in $(printf '%s' "$2" | tr ',' ' '); do
+        ds_valid_pkg "$sv_pkg" || sv_bad="$sv_bad $sv_pkg"
+      done
+      [ -n "$sv_bad" ] && { echo "包名不合法:$sv_bad" >&2; exit 1; }
+      NETOPT_SAVER_WHITELIST="$2"
+      save_config
+      ds_apply_whitelist
+      echo "白名单已更新（$(ds_whitelist_count) 项）"
+      ;;
+    apply)
+      ds_apply_whitelist
+      echo "已按当前名单重新下发白名单"
+      ;;
+    clear)
+      NETOPT_SAVER_WHITELIST=""
+      save_config
+      ds_apply_whitelist
+      echo "白名单已清空（仅移除本模块下发的 UID）"
+      ;;
+    *) echo "用法: optctl saver list|add <包名>|del <包名>|set \"pkg1,pkg2\"|apply|clear" >&2; exit 1 ;;
+  esac
+}
+
+cmd_data_saver() {
+  case "$1" in
+    on|off) : ;;
+    *) echo "用法: optctl data-saver on|off" >&2; exit 1 ;;
+  esac
+  # 先加载配置再赋值，避免 load_config 把新值覆盖回旧值（旧实现重启后不生效）
+  load_config
+  NETOPT_DATA_SAVER="$1"
+  apply_data_saver "$1"
+  save_config
+  echo "流量节省: $1"
+}
+
+cmd_watchdog() {
+  case "$1" in
+    on|off) : ;;
+    *) echo "用法: optctl watchdog on|off" >&2; exit 1 ;;
+  esac
+  load_config
+  NETOPT_WATCHDOG="$1"
+  save_config
+  if [ "$1" = "on" ]; then
+    echo "参数复核: 开启（间隔 ${NETOPT_WATCHDOG_INTERVAL}s，下次开机生效）"
+  else
+    echo "参数复核: 关闭"
+  fi
+}
+
+cmd_update_block() {
+  case "$1" in
+    status)
+      update_status
+      return 0
+      ;;
+    on)
+      if update_apply; then
+        echo "系统更新: 已屏蔽（已对当前用户移除 $(sed -n 's/^removed=//p' "$NETOPT_DATA/update.block" 2>/dev/null | head -n 1)）"
+        [ "$(sed -n 's/^netguard=//p' "$NETOPT_DATA/update.block" 2>/dev/null | head -n 1)" = "on" ] && \
+          echo "系统更新: 已附加 UID 出网拦截（uid $(sed -n 's/^uids=//p' "$NETOPT_DATA/update.block" 2>/dev/null | head -n 1)）"
+      else
+        echo "系统更新: 屏蔽失败（pm 不可用、未识别到更新客户端包，或有 OTA 正在安装）" >&2
+        exit 1
+      fi
+      ;;
+    off)
+      update_restore
+      echo "系统更新: 已恢复（更新客户端已装回，可正常检查 OTA）"
+      ;;
+    *) echo "用法: optctl update-block on|off|status" >&2; exit 1 ;;
+  esac
+  load_config
+  NETOPT_UPDATE="$1"
+  save_config
+}
+
+# 版本号伪装：只在开机早期由 post-fs-data.sh 落地，这里只改配置
+cmd_ota_spoof() {
+  load_config
+  case "$1" in
+    on|off)
+      load_config
+      NETOPT_OTA_SPOOF="$1"
+      save_config
+      if [ "$1" = "on" ]; then
+        if [ "${SESSION_MODE:-persistent}" = "temp" ] || [ "${KSU_LATE_LOAD:-0}" = "1" ]; then
+          echo "版本号伪装: 已写入配置（当前是临时 Root，运行期不会改 ro.* 以免系统重启；重启进持久 Root 后生效）"
+        else
+          echo "版本号伪装: 已开启（下次开机生效，当前版本 $(getprop ro.build.version.incremental 2>/dev/null)）"
+        fi
+      else
+        echo "版本号伪装: 已关闭（重启后版本号回到官方值）"
+      fi
+      ;;
+    status)
+      echo "版本号伪装: ${NETOPT_OTA_SPOOF:-off}"
+      echo "当前增量号: $(getprop ro.build.version.incremental 2>/dev/null)"
+      echo "目标增量号: $(update_spoof_value 2>/dev/null)"
+      ;;
+    *) echo "用法: optctl update-spoof on|off|status" >&2; exit 1 ;;
+  esac
+}
+
+cmd_battery() {
+  load_config
+  bd=$(battery_design_mah 2>/dev/null)
+  bf=$(battery_full_mah 2>/dev/null)
+  bh=$(battery_health_pct 2>/dev/null)
+  bc=$(battery_cycle_count 2>/dev/null)
+  bt=$(battery_temp_c 2>/dev/null)
+  bs=$(battery_status 2>/dev/null)
+  bp=$(battery_capacity 2>/dev/null)
+  echo "当前电量  : ${bp:-?}%  状态: ${bs:-?}  温度: ${bt:-?}℃"
+  echo "设计容量  : ${bd:-?} mAh"
+  echo "当前满容量: ${bf:-?} mAh"
+  echo "健康度    : ${bh:-?}%  循环次数: ${bc:-?}"
+  echo "充电上限  : $(battery_guard_word)"
+  if [ -n "$bd" ] && [ -n "$bf" ] && [ "$bd" -gt 0 ] 2>/dev/null; then
+    if [ "$((bf * 100 / bd))" -lt 80 ]; then
+      echo "提示      : 健康度偏低，可做一次满充满放校准电量计（实际容量不会因改数值变大）"
+    fi
+  fi
+}
+
+cmd_unlock() {
+  load_config
+  case "$1" in
+    on|'')
+      NETOPT_UNLOCK=on
+      save_config
+      if [ "$(bu_status_summary | cut -d'|' -f1)" != "none" ]; then
+        echo "电池解锁: 已开启（当前 BAA 仍在运行，需重启后完成屏蔽）"
+      else
+        echo "电池解锁: 已开启（重启后屏蔽 BAA 并恢复电压/容量窗口）"
+      fi
+      ;;
+    off)
+      NETOPT_UNLOCK=off
+      save_config
+      bu_restore
+      echo "电池解锁: 已关闭（重启后完全回到官方状态）"
+      ;;
+    status)
+      echo "电池解锁  : $(bu_state_word)（平台: $(soc_vendor)）"
+      echo "BAA 进程  : $(bu_status_summary | cut -d'|' -f1)"
+      echo "容量上报  : $(bu_status_summary | cut -d'|' -f2)%（设计 $(bu_status_summary | cut -d'|' -f3)）"
+      if [ -f "$BU_TARGETS" ]; then
+        echo "屏蔽目标  : $(wc -l < "$BU_TARGETS" 2>/dev/null | tr -d ' ') 个"
+      else
+        echo "屏蔽目标  : 0 个（尚未重启执行屏蔽）"
+      fi
+      echo "说明      : 开启后需重启；屏蔽的是小米 batteryantiaging HAL（锁压锁容来源）"
+      ;;
+    *) echo "用法: optctl unlock on|off|status" >&2; exit 1 ;;
+  esac
+}
+
+cmd_charge() {
+  load_config
+  case "$1" in
+    diag|诊断) charge_diag; return 0 ;;
+    repair|修复) charge_repair; return 0 ;;
+    watch|采样) charge_watch "$2"; return 0 ;;
+    boost|提速)
+      case "$2" in
+        on|off|'') charge_boost_set "${2:-on}" ;;
+        *) echo "用法: optctl charge boost <on|off>" >&2; exit 1 ;;
+      esac
+      return 0
+      ;;
+    fullspeed|满速|息屏满速)
+      case "$2" in
+        on|off|'') charge_fullspeed_set "${2:-on}"; save_config ;;
+        *) echo "用法: optctl charge fullspeed <on|off>" >&2; exit 1 ;;
+      esac
+      return 0
+      ;;
+    off|'') NETOPT_CHARGE_LIMIT=off; save_config; battery_charge_resume; battery_state_set ""; echo "充电上限: 已关闭，恢复充满" ;;
+    *)
+      if is_number "$1" && [ "$1" -ge 60 ] && [ "$1" -le 95 ]; then
+        NETOPT_CHARGE_LIMIT="$1"
+        save_config
+        echo "充电上限: ${1}%（到点停充，低于 $(( $1 - 5 ))% 恢复充电）"
+        echo "提示: 守护进程需重启后按新上限运行，也可直接运行 'optctl charge $1' 后立即生效一次"
+        battery_guard_tick "$1"
+      else
+        echo "用法: optctl charge off|60-95|diag|repair" >&2; exit 1
+      fi
+      ;;
+  esac
+}
+
+cmd_config() {
+  case "$1" in
+    prune|清理)
+      load_config
+      config_prune
+      if [ "${CFGPRUNE_REMOVED:-0}" -gt 0 ]; then
+        echo "已清理 ${CFGPRUNE_REMOVED} 个旧残留键:${CFGPRUNE_DROPPED}"
+      else
+        echo "配置干净，没有旧残留键"
+      fi
+      ;;
+    keys|键)
+      config_schema_keys
+      ;;
+    *)
+      echo "用法: optctl config <prune|keys>" >&2; exit 1 ;;
+  esac
+  return 0
+}
+
+cmd_video() {
+  load_config
+  case "$1" in
+    on)
+      NETOPT_APWATCH=on; save_config
+      echo "视频适配: 已开启（前台视频 App 按上限或峰值放开，识别只读 /proc）"
+      # 统一守护未运行就拉起来，开关不用等重启
+      if daemon_running 2>/dev/null; then
+        echo "守护进程: 已在运行（间隔 ${NETOPT_APWATCH_INTERVAL}s）"
+      else
+        daemon_start
+        echo "守护进程: 已启动（间隔 ${NETOPT_APWATCH_INTERVAL}s）"
+      fi
+      ;;
+    off)
+      NETOPT_APWATCH=off; save_config
+      # 若正处于视频模式先还原显示参数；守护进程继续做其它任务
+      [ -f "$APPW_VIDEO_FLAG" ] && appwatch_video_off
+      rm -f "$APPW_STATE_FILE" 2>/dev/null
+      echo "视频适配: 已关闭（统一守护仍在执行其它任务）"
+      ;;
+    hz)
+      case "$2" in
+        0|auto|peak)
+          NETOPT_VIDEO_HZ=0; save_config
+          echo "视频刷新率上限: 跟随屏幕峰值（影视剧平台在省电开关打开时仍为 60Hz）"
+          [ -f "$APPW_VIDEO_FLAG" ] && appwatch_video_off
+          rm -f "$APPW_STATE_FILE" 2>/dev/null
+          ;;
+        60|90|120)
+          NETOPT_VIDEO_HZ="$2"; save_config
+          echo "视频刷新率上限: $2Hz（影视剧平台在省电开关打开时仍为 60Hz）"
+          # 正在视频模式时先还原，并清掉状态标记，否则守护认为"已经处理过"，
+          # 新的上限要等退出视频再进才生效
+          [ -f "$APPW_VIDEO_FLAG" ] && appwatch_video_off
+          rm -f "$APPW_STATE_FILE" 2>/dev/null
+          ;;
+        *) echo "用法: optctl video hz 0|60|90|120" >&2; exit 1 ;;
+      esac
+      ;;
+    longsave)
+      case "$2" in
+        on|off) NETOPT_VIDEO_LONG_SAVE="$2"; save_config; echo "长视频省电（60Hz）: $2" ;;
+        *) echo "用法: optctl video longsave on|off" >&2; exit 1 ;;
+      esac
+      ;;
+    killbg)
+      case "$2" in
+        on|off)
+          NETOPT_APWATCH_KILLBG="$2"; save_config
+          echo "视频时压制后台: $2"
+          ;;
+        *) echo "用法: optctl video killbg on|off" >&2; exit 1 ;;
+      esac
+      ;;
+    status)
+      echo "视频适配  : $(appwatch_state_word)"
+      echo "守护进程  : $(appwatch_running && echo 运行中 || echo 未运行)（间隔 ${NETOPT_APWATCH_INTERVAL}s）"
+      echo "压制后台  : ${NETOPT_APWATCH_KILLBG:-on}（进入视频模式时清理一次后台进程）"
+      if [ "${NETOPT_VIDEO_HZ:-0}" = "0" ]; then
+        echo "刷新率上限: 跟随屏幕峰值（长视频省电: ${NETOPT_VIDEO_LONG_SAVE} → 60Hz）"
+      else
+        echo "刷新率上限: ${NETOPT_VIDEO_HZ}Hz（长视频省电: ${NETOPT_VIDEO_LONG_SAVE} → 60Hz）"
+      fi
+      echo "高刷平台  : 抖音/快手/小红书/B站/YouTube 等，按上限或峰值放开，不再固定 90Hz"
+      echo "识别范围  : 抖音/快手/B站/腾讯视频/爱奇艺/优酷/芒果/小红书/YouTube/Netflix 等"
+      ;;
+    *) echo "用法: optctl video on|off|hz 0|60|90|120|longsave on|off|killbg on|off|status" >&2; exit 1 ;;
+  esac
+}
+
+cmd_av() {
+  load_config
+  case "$1" in
+    scan)
+      av_scan
+      af=$(av_last_field found); ak=$(av_last_field killed)
+      echo "安全查杀: 扫描完成，发现 ${af:-0} 项，强制停止 ${ak:-0} 个进程"
+      if [ "${af:-0}" -gt 0 ]; then
+        echo "详情: $(av_last_field time) 的扫描结果已记录，见控制台运行日志"
+      fi
+      ;;
+    on)  NETOPT_AV=on;  save_config; echo "安全查杀: 已开启（开机扫描 + 定时复扫）" ;;
+    off) NETOPT_AV=off; save_config; echo "安全查杀: 已关闭" ;;
+    status)
+      av_last_t=$(av_last_field time)
+      echo "安全查杀  : $(av_state_word)"
+      echo "复扫间隔  : ${NETOPT_AV_INTERVAL}s"
+      if [ -n "$av_last_t" ]; then
+        echo "上次扫描  : $av_last_t（发现 $(av_last_field found) 项，强停 $(av_last_field killed) 个）"
+      else
+        echo "上次扫描  : 尚未扫描"
+      fi
+      ;;
+    *) echo "用法: optctl av scan|on|off|status" >&2; exit 1 ;;
+  esac
+}
+
+cmd_joyose() {
+  load_config
+  case "$1" in
+    apply)
+      joyose_apply force
+      case $? in
+        0) echo "云控定制: 已应用（$(joyose_device_name)）" ;;
+        3) echo "云控定制: 当前机型未匹配策略库，已跳过（其它优化照常）" ;;
+        *) echo "云控定制: 应用失败，请确认 Joyose 未被冻结" ;;
+      esac
+      NETOPT_JOYOSE=on
+      ;;
+    restore)
+      joyose_restore
+      echo "云控定制: 已恢复官方云控"
+      NETOPT_JOYOSE=off
+      ;;
+    *) echo "用法: optctl joyose apply|restore" >&2; exit 1 ;;
+  esac
+  save_config 2>/dev/null
+}
+
+cmd_log() {
+  ln="${1:-80}"
+  if [ -f "$LOG_FILE" ]; then
+    tail -n "$ln" "$LOG_FILE"
+  else
+    echo "暂无日志"
+  fi
+}
+
+cmd_push() {
+  load_config
+  case "$1" in
+    on)
+      NETOPT_PUSH_KEEP=on; save_config
+      push_keep_apply
+      echo "推送/后台保活: 已开启（保活包: $NETOPT_PUSH_PKGS）"
+      echo "说明: Millet 名单会被 PowerKeeper 周期重建，watchdog 每 ${NETOPT_WATCHDOG_INTERVAL}s 自动补写"
+      ;;
+    off)
+      NETOPT_PUSH_KEEP=off; save_config
+      push_keep_restore
+      echo "推送/后台保活: 已关闭（Millet/Greezer/自启动已还原）"
+      ;;
+    status)
+      echo "推送保活  : $(push_state_word)"
+      echo "保活包    : $NETOPT_PUSH_PKGS"
+      if hyperos_bak_has millet; then
+        echo "Millet    : 已写入（原值已备份，可还原）"
+      else
+        echo "Millet    : 尚未写入"
+      fi
+      echo "Greezer   : $(have_cmd dumpsys && echo 'gms limiter disable（易失，watchdog 补写）' || echo 'dumpsys 不可用')"
+      ;;
+    *) echo "用法: optctl push on|off|status" >&2; exit 1 ;;
+  esac
+}
+
+cmd_telemetry() {
+  load_config
+  case "$1" in
+    on)
+      NETOPT_TELEMETRY=on; save_config
+      telemetry_apply
+      echo "精简广告与统计: 已开启（MSA 广告 + 统计守护已禁用/卸载）"
+      ;;
+    off)
+      NETOPT_TELEMETRY=off; save_config
+      telemetry_restore
+      echo "精简广告与统计: 已关闭（组件已恢复）"
+      ;;
+    status)
+      echo "精简状态  : $(telemetry_state_word)"
+      echo "目标组件  : $HYPEROS_TELEMETRY_PKGS"
+      ;;
+    *) echo "用法: optctl telemetry on|off|status" >&2; exit 1 ;;
+  esac
+}
+
+cmd_uperf() {
+  load_config
+  case "$1" in
+    on)
+      NETOPT_UPERF=on; save_config
+      if command -v cpu_profile_locks_freq >/dev/null 2>&1 && cpu_profile_locks_freq "$NETOPT_PROFILE"; then
+        echo "Uperf 动态调度: 配置已开启，但当前是竞技档（锁频独占），守护不启动；切出竞技档后自动接管"
+        return 0
+      fi
+      if command -v uperf_start >/dev/null 2>&1; then
+        uperf_start
+        # 开启后立刻按当前档位同步模式，避免守护以默认模式跑
+        command -v uperf_sync_profile >/dev/null 2>&1 && uperf_sync_profile "$NETOPT_PROFILE"
+        up_mode=$(cat /sdcard/Android/yc/uperf/cur_powermode.txt 2>/dev/null)
+        echo "Uperf 动态调度: 已开启（守护进程已启动，当前模式 ${up_mode:-未写入}，静态频率锁写交由动态调度）"
+      else
+        echo "Uperf 动态调度: 配置已开启，但封装层缺失，无法启动" >&2
+      fi
+      ;;
+    off)
+      NETOPT_UPERF=off; save_config
+      command -v uperf_stop >/dev/null 2>&1 && uperf_stop
+      echo "Uperf 动态调度: 已关闭（守护进程已停止，档位锁频恢复生效）"
+      ;;
+    status)
+      echo "Uperf 动态调度: ${NETOPT_UPERF}"
+      ust_running=""; ust_config="none"; ust_mode="none"
+      if command -v uperf_status >/dev/null 2>&1; then
+        ust_out=$(uperf_status)
+        ust_running=$(printf '%s\n' "$ust_out" | sed -n 's/^running=//p')
+        ust_config=$(printf '%s\n' "$ust_out" | sed -n 's/^config=//p')
+        ust_mode=$(printf '%s\n' "$ust_out" | sed -n 's/^powermode=//p')
+      fi
+      if [ "$ust_running" = "1" ]; then
+        echo "守护进程  : 运行中"
+      else
+        echo "守护进程  : 未运行"
+      fi
+      echo "SoC 配置  : ${ust_config:-none}"
+      ust_file=$(printf '%s\n' "$ust_out" | sed -n 's/^modefile=//p')
+      echo "当前模式  : ${ust_mode:-none}"
+      echo "模式文件  : ${ust_file:-none}"
+      ;;
+    *) echo "用法: optctl uperf on|off|status" >&2; exit 1 ;;
+  esac
+}
+
+cmd_gameenhance() {
+  load_config
+  case "$1" in
+    on)
+      NETOPT_GAMEENHANCE=on; save_config
+      command -v gameenhance_apply >/dev/null 2>&1 && gameenhance_apply
+      echo "游戏增强: 已开启（视频/音频/触感优化属性已写入）"
+      ;;
+    off)
+      NETOPT_GAMEENHANCE=off; save_config
+      # custom_restore 会一并清掉温控解锁的属性，温控仍开启时需重新写入
+      command -v custom_restore >/dev/null 2>&1 && custom_restore
+      if [ "$NETOPT_THERMAL_UNLOCK" = "on" ]; then
+        command -v thermal_apply >/dev/null 2>&1 && thermal_apply
+      fi
+      echo "游戏增强: 已关闭（增强属性已删除）"
+      ;;
+    status)
+      echo "游戏增强  : ${NETOPT_GAMEENHANCE}"
+      cs_props=""
+      if command -v custom_status >/dev/null 2>&1; then
+        cs_props=$(custom_status | sed -n 's/^props_applied=//p')
+      fi
+      echo "生效属性  : ${cs_props:-0} 条"
+      ;;
+    *) echo "用法: optctl gameenhance on|off|status" >&2; exit 1 ;;
+  esac
+}
+
+cmd_thermal() {
+  load_config
+  case "$1" in
+    on)
+      NETOPT_THERMAL_UNLOCK=on; save_config
+      command -v thermal_apply >/dev/null 2>&1 && thermal_apply
+      echo "温控解锁: 已开启（温控属性与限制已解除）"
+      echo "提示    : 解除温控后高负载可能明显发热，请留意机身温度"
+      ;;
+    off)
+      NETOPT_THERMAL_UNLOCK=off; save_config
+      # custom_restore 会一并清掉游戏增强的属性，游戏增强仍开启时需重新写入
+      command -v custom_restore >/dev/null 2>&1 && custom_restore
+      if [ "$NETOPT_GAMEENHANCE" = "on" ]; then
+        command -v gameenhance_apply >/dev/null 2>&1 && gameenhance_apply
+      fi
+      command -v thermal_off >/dev/null 2>&1 && thermal_off
+      echo "温控解锁: 已关闭（温控属性已删除，温控服务已重新拉起）"
+      ;;
+    status)
+      echo "温控解锁  : ${NETOPT_THERMAL_UNLOCK}"
+      cs_props=""
+      if command -v custom_status >/dev/null 2>&1; then
+        cs_props=$(custom_status | sed -n 's/^props_applied=//p')
+      fi
+      echo "生效属性  : ${cs_props:-0} 条"
+      echo "说明      : 关闭时温控服务会被重新拉起；开启时注意发热风险"
+      ;;
+    *) echo "用法: optctl thermal on|off|status" >&2; exit 1 ;;
+  esac
+}
+
+cmd_autoswitch() {
+  load_config
+  case "$1" in
+    on)
+      NETOPT_AUTOSWITCH=on; save_config
+      # 自动切档已并入统一守护，这里只保证守护在跑，不再单独起循环
+      if daemon_running 2>/dev/null; then
+        echo "自动切档: 已开启（统一守护每 60s 评估一次触发条件）"
+      else
+        daemon_start
+        echo "自动切档: 已开启，统一守护已启动"
+      fi
+      ;;
+    off)
+      NETOPT_AUTOSWITCH=off; save_config
+      # 清除自动切档状态，避免恢复逻辑误触发
+      command -v dr_watch_stop >/dev/null 2>&1 && dr_watch_stop
+  rm -f "$NETOPT_DATA/dr.conf" "$NETOPT_DATA/dr.touch" "$NETOPT_DATA/dr.state" "$NETOPT_DATA/dr.watch" 2>/dev/null
+  command -v bp_apply_off >/dev/null 2>&1 && bp_apply_off
+  command -v mem_reset >/dev/null 2>&1 && mem_reset
+  rm -f "$NETOPT_DATA/autoswitch.state" 2>/dev/null
+      echo "自动切档: 已关闭"
+      ;;
+    status)
+      if command -v autoswitch_status >/dev/null 2>&1; then
+        autoswitch_status
+      else
+        echo "自动切档: autoswitch.sh 缺失" >&2
+      fi
+      ;;
+    rules)
+      # 时段规则：HH:MM=档位，逗号分隔；传空字符串表示清空
+      if [ -z "${2:-}" ]; then
+        NETOPT_AUTOSWITCH_TIME_RULES=""
+        save_config
+        echo "时段规则: 已清空（时段切档不会触发）"
+        return 0
+      fi
+      case "$2" in
+        *[!0-9:=,.-]*) echo "规则格式错误: $2（示例 07:00=balanced,22:00=powersave）" >&2; exit 1 ;;
+      esac
+      NETOPT_AUTOSWITCH_TIME_RULES="$2"
+      NETOPT_AUTOSWITCH=on
+      NETOPT_AUTOSWITCH_TIME=on
+      save_config
+      echo "时段规则: $2（自动切档已开启）"
+      daemon_running 2>/dev/null || daemon_start
+      ;;
+    *) echo "用法: optctl autoswitch on|off|status|rules <规则>" >&2; exit 1 ;;
+  esac
+}
+
+cmd_updatecheck() {
+  load_config
+  case "$1" in
+    now)
+      if command -v updatecheck_run >/dev/null 2>&1; then
+        updatecheck_run > "$UPDATECHECK_STATE_FILE" 2>/dev/null
+        cat "$UPDATECHECK_STATE_FILE" 2>/dev/null
+      else
+        echo "自更新检查: updatecheck.sh 缺失" >&2
+      fi
+      ;;
+    status)
+      if command -v updatecheck_status >/dev/null 2>&1; then
+        updatecheck_status
+      else
+        echo "自更新检查: updatecheck.sh 缺失" >&2
+      fi
+      ;;
+    on)
+      NETOPT_UPDATECHECK=on; save_config
+      echo "自更新检查: 已开启（每天检查一次 GitHub release）"
+      ;;
+    off)
+      NETOPT_UPDATECHECK=off; save_config
+      echo "自更新检查: 已关闭"
+      ;;
+    repo)
+      # 配置 GitHub 更新源：owner/repo；留空清除
+      case "${2:-}" in
+        "") NETOPT_UPDATE_REPO=""; save_config
+            echo "自更新源: 已清空（自更新检查会跳过）"; return 0 ;;
+        */*) NETOPT_UPDATE_REPO="$2"; save_config
+             echo "自更新源: $2（optctl updatecheck now 可立即验证）" ;;
+        *) echo "格式错误: $2（应为 owner/repo）" >&2; exit 1 ;;
+      esac
+      ;;
+    *) echo "用法: optctl updatecheck now|status|on|off|repo <owner/repo>" >&2; exit 1 ;;
+  esac
+}
+
+cmd_log_level() {
+  case "$1" in
+    debug|info|warn|error) : ;;
+    *) echo "用法: optctl log-level debug|info|warn|error" >&2; exit 1 ;;
+  esac
+  load_config
+  NETOPT_LOG_LEVEL="$1"
+  export NETOPT_LOG_LEVEL
+  save_config
+  echo "日志分级: $1（即时生效）"
+}
+
+cmd_gamerate() {
+  load_config
+  case "$1" in
+    on)
+      NETOPT_GAME_FPS=on; save_config
+      echo "游戏帧率全开: 已开启（进游戏自动拉满刷新/解除降帧/抬频率下限）"
+      echo "识别方式: 内置游戏清单 + 引擎库自动识别（game_auto=${NETOPT_GAME_AUTO:-on}）"
+      daemon_running 2>/dev/null || daemon_start
+      ;;
+    off)
+      NETOPT_GAME_FPS=off; save_config
+      gf_game_active && gf_restore
+      echo "游戏帧率全开: 已关闭（退出游戏自动还原；已还原当前状态）"
+      ;;
+    now)
+      gf_detect >/dev/null 2>&1 && gf_tick
+      gf_status
+      ;;
+    status|*)
+      gf_status
+      ;;
+  esac
+}
+
+cmd_game() {
+  load_config
+  case "$1" in
+    status)
+      gf_status
+      echo "内置清单: $(printf '%s' "$GF_BUILTIN_LIST" | wc -w) 个包名"
+      ;;
+    list)
+      printf '%s
+' $GF_BUILTIN_LIST | sed 's/^/  /'
+      [ -n "$NETOPT_GAME_LIST" ] && printf '额外清单:\n  %s\n' "$NETOPT_GAME_LIST"
+      ;;
+    now)
+      gf_status
+      ;;
+    power)
+      case "$2" in
+        on) NETOPT_GAME_FULL_POWER=on; save_config; echo "游戏中满血: 已开启（放开 CPU/GPU 上限）" ;;
+        off) NETOPT_GAME_FULL_POWER=off; save_config; echo "游戏中满血: 已关闭（沿用当前档位上限）" ;;
+        *) echo "用法: optctl game power on|off" >&2; exit 1 ;;
+      esac
+      ;;
+    add)
+      [ -n "$2" ] || { echo "用法: optctl game add <包名>" >&2; exit 1; }
+      NETOPT_GAME_LIST="$NETOPT_GAME_LIST $2"; save_config
+      echo "已加入游戏清单: $2"
+      ;;
+    *)
+      echo "用法: optctl game status|list|now|power on|off|add <包名>" >&2
+      exit 1
+      ;;
+  esac
+}
+
+cmd_diag() {
+  echo "=========== 稳定性诊断 ==========="
+  echo "档位      : $NETOPT_PROFILE  安全模式: ${NETOPT_SAFE_MODE:-0}"
+  echo "守护进程  : $(daemon_running 2>/dev/null && printf '运行中' || printf '未运行')"
+  echo "视频模式  : $( [ -f "$NETOPT_DATA/video.mode" ] && printf '进行中' || printf '否' )"
+  echo "上次切档  : $(apply_state_get) / $( [ -f "$APPLY_STATE_FILE" ] && sed -n 's/^mode=//p' "$APPLY_STATE_FILE" | head -n 1 )"
+  if [ -f "$NETOPT_DATA/boot.guard" ]; then
+    echo "重启计数  : $(sed -n 's/^count=//p' "$NETOPT_DATA/boot.guard" | head -n 1)（>=3 自动进安全模式）"
+  fi
+  echo "---- 崩溃缓冲区（最近 200 行中的关键条目）----"
+  if have_cmd logcat; then
+    safe_cmd 8 logcat -b crash -d -t 200 2>/dev/null \
+      | grep -E "FATAL|Watchdog|system_server|ANR in|cnss|wlan|SurfaceFlinger|died" \
+      | tail -n 12
+  else
+    echo "logcat 不可用"
+  fi
+  echo "---- 模块日志（最近 20 行）----"
+  [ -f "$LOG_FILE" ] && tail -n 20 "$LOG_FILE"
+  echo "=================================="
+  echo "提示: 偶发重启可在重启后立刻执行本命令，crash 缓冲区里通常能看到直接原因"
+}
+
+cmd_safe_mode() {
+  case "$1" in
+    on)
+      NETOPT_SAFE_MODE=1; save_config
+      daemon_stop
+      echo "安全模式: 已开启（仅保留网络参数与 DNS，重启后生效；动态调度/云控/温控/查杀全部跳过）"
+      ;;
+    off)
+      NETOPT_SAFE_MODE=0; save_config
+      echo "安全模式: 已关闭（重启后恢复完整优化，也可直接 optctl apply <档位>）"
+      ;;
+    status)
+      echo "安全模式: ${NETOPT_SAFE_MODE:-0}"
+      [ "${NETOPT_SAFE_MODE:-0}" = "1" ] && echo "说明: 连续 3 次开机早重启会自动置 1，排查后可 optctl safe-mode off"
+      ;;
+    *) echo "用法: optctl safe-mode on|off|status" >&2; exit 1 ;;
+  esac
+}
+
+cmd_reset() {
+  load_config
+  find_resetprop >/dev/null 2>&1
+  daemon_stop 2>/dev/null
+  rm -f "$NETOPT_DATA/video.mode" "$NETOPT_DATA/appwatch.state" 2>/dev/null
+  # 竞技档会挂起 uperf 并把频率锁到最高；全部还原时这两个状态必须一起清，
+  # 否则下次开机会因为残留标记而不拉起 uperf，用户看到的是"还原了但动态调度没了"
+  rm -f "$NETOPT_DATA/uperf.suspended" 2>/dev/null
+  restore_settings
+  sysctl_restore_all
+  prop_restore_all
+  refresh_restore
+  cpu_restore_all 2>/dev/null
+  tune_io_restore 2>/dev/null
+  battery_restore 2>/dev/null
+  pk_fps_enable
+  hyperos_restore_all
+  [ -f "$NETOPT_DATA/update.block" ] && update_restore
+  joyose_restore
+  # Uperf 守护停止 + 定制优化属性还原（游戏增强/温控解锁共用备份）
+  command -v uperf_stop >/dev/null 2>&1 && uperf_stop
+  command -v custom_restore >/dev/null 2>&1 && custom_restore
+  have_cmd cmd && cmd netpolicy set restrict-background false >/dev/null 2>&1
+  NETOPT_PROFILE=balanced
+  NETOPT_DNS=system
+  NETOPT_DATA_SAVER=off
+  NETOPT_WIFI_MODE=auto
+  NETOPT_WATCHDOG=off
+  NETOPT_UPDATE=off
+  NETOPT_JOYOSE=off
+  NETOPT_UPERF=off
+  NETOPT_GAMEENHANCE=off
+  NETOPT_THERMAL_UNLOCK=off
+  NETOPT_TG_LIMIT=off
+  NETOPT_AUTOSWITCH=off
+  NETOPT_UPDATECHECK=on
+  NETOPT_LOG_LEVEL=info
+  rm -f "$NETOPT_DATA/autoswitch.state" 2>/dev/null
+  rm -f "$NETOPT_DATA/updatecheck.state" 2>/dev/null
+  save_config
+  echo "已还原全部改动（建议重启以彻底恢复系统默认）"
+}
+
+cmd_session() {
+  load_config
+  ensure_dirs
+  find_resetprop >/dev/null 2>&1
+  session_detect optctl
+
+  case "${1:-status}" in
+    status)
+      session_status_text
+      echo "数据目录  : $NETOPT_DATA"
+      echo "模块目录  : $NETOPT_MODDIR"
+      echo "守护进程  : $(daemon_running 2>/dev/null && echo running || echo stopped)"
+      echo ""
+      echo "临时 Root 使用建议:"
+      echo "  1) 管理器刷入后，先点“重新应用”再逐项开启功能；"
+      echo "  2) 重启会结束会话，重新提权后再次点“重新应用”；"
+      echo "  3) 电池解锁在 KernelSU late-load 会话用运行期 bind 屏蔽 HAL；initrc/preinit 与 ro.* 早期属性不可用。"
+      ;;
+    apply)
+      session_init optctl
+      session_detect optctl
+      apply_state_set running "session" ""
+      session_state_set running ""
+
+      # --bg：WebUI 用。service.sh 会调用 pm/settings/sqlite，最长可达数十秒，
+      # 不能让控制台的 exec 等满 30 秒。
+      case "${2:-}${3:-}" in
+        *--bg*)
+          (
+            export HYPERNET_DATA_DIR="$NETOPT_DATA"
+            export NETOPT_MODDIR="$NETOPT_MODDIR"
+            export HYPERNET_TAG=session
+            export HYPERNET_SESSION_APPLY=1
+            export HYPERNET_FAST_APPLY=1
+            sh "$NETOPT_MODDIR/service.sh" >> "$NETOPT_DATA/opt.log" 2>&1
+            apply_state_set done "session" ""
+            session_state_set done ""
+          ) &
+          printf '%s\n' "$!" > "$NETOPT_DATA/session.pid" 2>/dev/null
+          echo "已提交: 临时 Root 会话应用（后台执行中，稍后自动完成）"
+          ;;
+        *)
+          export HYPERNET_DATA_DIR="$NETOPT_DATA"
+          export NETOPT_MODDIR="$NETOPT_MODDIR"
+          export HYPERNET_TAG=session
+          export HYPERNET_SESSION_APPLY=1
+          export HYPERNET_FAST_APPLY=1
+          sh "$NETOPT_MODDIR/service.sh"
+          sr_rc=$?
+          apply_state_set done "session" ""
+          session_state_set done ""
+          [ "$sr_rc" = "0" ] && echo "临时 Root 会话应用完成" || echo "临时 Root 会话应用结束（rc=$sr_rc），请查看 optctl log"
+          ;;
+      esac
+      ;;
+    stop)
+      command -v daemon_stop >/dev/null 2>&1 && daemon_stop
+      session_state_set stopped ""
+      echo "已停止会话守护；已写入的节点/属性可用 session restore 还原"
+      ;;
+    restore)
+      cmd_reset
+      session_cleanup
+      echo "临时 Root 会话改动已还原，会话标记已清除"
+      ;;
+    *)
+      echo "用法: optctl session status|apply [--bg|--fg]|stop|restore" >&2
+      exit 1
+      ;;
+  esac
+}
+
+cmd_version() {
+  grep -E '^(version|versionCode|author|name)=' "$NETOPT_MODDIR/module.prop" 2>/dev/null
+}
+
+# ---------------------------------------------------------------- 通用硬件 / 新功能页
+
+cmd_sched() {
+  case "${1:-status}" in
+    status)
+      printf 'SCHED_SOC=%s\n' "$(hw_soc_model)"
+      printf 'SCHED_POLICIES=%s\n' "$(hw_policy_count)"
+      printf 'SCHED_THERMAL_ZONES=%s\n' "$(hw_thermal_count)"
+      hw_policy_summary | while IFS='|' read -r ps_id ps_name ps_cores ps_cur ps_hw ps_gov; do
+        [ -n "$ps_id" ] || continue
+        printf '%s_NAME=%s\n' "$ps_id" "$ps_name"
+        printf '%s_CORES=%s\n' "$ps_id" "$ps_cores"
+        printf '%s_CUR=%s\n' "$ps_id" "$ps_cur"
+        printf '%s_HW=%s\n' "$ps_id" "$ps_hw"
+        printf '%s_GOV=%s\n' "$ps_id" "$ps_gov"
+      done
+      gpu_line=$(hw_gpu_summary)
+      printf 'GPU_NAME=%s\n' "${gpu_line%%|*}"
+      gpu_rest=${gpu_line#*|}
+      printf 'GPU_CUR=%s\n' "${gpu_rest%%|*}"
+      printf 'GPU_HW=%s\n' "${gpu_rest#*|}"
+      printf 'SCHED_PROFILE=%s\n' "${NETOPT_PROFILE:-balanced}"
+      ;;
+    reset)
+      cpu_restore_all
+      echo "调度参数已还原（CPU/GPU 频率改动全部回滚）"
+      ;;
+    *)
+      echo "用法: optctl sched status|reset" >&2; return 1 ;;
+  esac
+}
+
+cmd_tguard() {
+  case "${1:-status}" in
+    status) tg_status ;;
+    set)
+      tg_set_limit "${2:-}" || return 1
+      tg_status
+      ;;
+    *)
+      echo "用法: optctl tguard status|set <off|36-50>" >&2; return 1 ;;
+  esac
+}
+
+cmd_display() {
+  case "${1:-status}" in
+    status) dm_status ;;
+    rate-max) dm_set_rate max "${2:-}" || return 1; dm_status ;;
+    rate-min) dm_set_rate min "${2:-}" || return 1; dm_status ;;
+    anim) dm_set_anim "${2:-}" || return 1; dm_status ;;
+    dpi) dm_set_dpi "${2:-}" || return 1; dm_status ;;
+    font) dm_set_font "${2:-}" || return 1; dm_status ;;
+    reset) dm_reset_all; dm_status ;;
+    *)
+      echo "用法: optctl display status|rate-max|rate-min|anim|dpi|font|reset" >&2; return 1 ;;
+  esac
+}
+
+# ---------------------------------------------------------------- 功耗诊断
+# 只读检查：把"哪些设置会影响待机与整机功耗"集中成一份清单，
+# 方便判断这次掉电是模块写的，还是系统/应用自己的。
+cmd_power() {
+  load_config
+  case "${1:-status}" in
+    smartfps)
+      case "$2" in
+        auto|on|off)
+          NETOPT_SMART_FPS="$2"; save_config
+          case "$2" in
+            auto) echo "智能刷新率: auto（日常档按画面回落，性能/竞技关闭）" ;;
+            on)   echo "智能刷新率: 强制开启（面板按画面在 peak/min 之间升降）" ;;
+            off)  echo "智能刷新率: 强制关闭（面板恒定 peak，更顺但更耗电）" ;;
+          esac
+          refresh_apply "$NETOPT_PROFILE" 2>/dev/null
+          ;;
+        *) echo "用法: optctl power smartfps auto|on|off" >&2; return 1 ;;
+      esac
+      ;;
+    status)
+      pw_max=$(refresh_max 2>/dev/null)
+      pw_peak=$(settings get system peak_refresh_rate 2>/dev/null)
+      pw_min=$(settings get system min_refresh_rate 2>/dev/null)
+      pw_smart=$(settings get system is_smart_fps 2>/dev/null)
+      echo "================ 功耗检查 ================"
+      echo "档位        : ${NETOPT_PROFILE}"
+      echo "面板峰值    : ${pw_max}Hz"
+      echo "刷新上限    : ${pw_peak}Hz（下限 ${pw_min:-系统默认}，智能刷新 ${pw_smart:-未设置}）"
+      echo "智能刷新策略: ${NETOPT_SMART_FPS:-auto}（auto=日常档回落省电）"
+      echo "守护进程    : $(daemon_running 2>/dev/null && echo "运行中（亮屏 15s / 息屏 45s 心跳）" || echo 未运行)"
+      if [ -f "$NETOPT_DATA/video.mode" ]; then
+        echo "视频模式    : 进行中（前台 $(cat "$NETOPT_DATA/video.mode" 2>/dev/null)）"
+      else
+        echo "视频模式    : 否"
+      fi
+      echo "动态刷新    : $( [ -f "$NETOPT_DATA/dr.conf" ] && grep -q '^enabled=on' "$NETOPT_DATA/dr.conf" && echo 开启 || echo 关闭 )"
+      echo "待机省电    : App Standby=$(settings get global app_standby_enabled 2>/dev/null) 自适应电池=$(settings get global adaptive_battery_management_enabled 2>/dev/null)"
+      echo "预编译预加载: precache=$(getprop persist.sys.precache.enable 2>/dev/null) preload=$(getprop persist.sys.preload.enable 2>/dev/null)"
+      echo "WiFi 省电   : ${NETOPT_WIFI_MODE:-auto}"
+      echo "流量节省    : ${NETOPT_DATA_SAVER:-off}"
+      echo "充电上限    : ${NETOPT_CHARGE_LIMIT:-off}"
+      echo "温控解锁    : ${NETOPT_THERMAL_UNLOCK:-off}"
+      echo "Uperf 调度  : ${NETOPT_UPERF:-auto}"
+      if [ -f "$NETOPT_DATA/session.state" ]; then
+        echo "临时会话    : $(sed -n 's/^state=//p' "$NETOPT_DATA/session.state" 2>/dev/null | head -n 1)（临时会话下部分开机项不生效）"
+      fi
+      echo "------------------------------------------"
+      case "$pw_smart" in
+        0) echo "提示: 智能刷新已关闭，面板会恒定在 ${pw_peak}Hz；日常使用可执行 optctl power smartfps auto 回落省电" ;;
+      esac
+      case "$NETOPT_PROFILE" in
+        performance|gaming) echo "提示: 当前为 ${NETOPT_PROFILE} 档，CPU/GPU 下限已抬高，掉电快属预期，日常建议切回均衡" ;;
+      esac
+      echo "=========================================="
+      ;;
+    *)
+      echo "用法: optctl power status|smartfps auto|on|off" >&2; return 1 ;;
+  esac
+}
+
+cmd_dynrefresh() {
+  case "${1:-status}" in
+    status) dr_status ;;
+    on|off) load_config; dr_set "$1" ;;
+    min|max|idle|hold)
+      [ -n "$2" ] || { echo "用法: optctl dynrefresh $1 <值>" >&2; return 1; }
+      load_config; dr_set "$1" "$2" && dr_set status
+      ;;
+    *) echo "用法: optctl dynrefresh status|on|off|min <30-120>|max <auto|Hz>|idle <1-30>|hold <1-15>" >&2; return 1 ;;
+  esac
+}
+
+cmd_bypass() {
+  case "${1:-status}" in
+    on|off|status) bp_set "$1" ;;
+    *) echo "用法: optctl bypass on|off|status" >&2; return 1 ;;
+  esac
+}
+
+cmd_mem() {
+  case "${1:-status}" in
+    status) mem_status ;;
+    swappiness|pressure) [ -n "$2" ] || { echo "用法: optctl mem $1 <值>" >&2; return 1; }; mem_set "$1" "$2" ;;
+    reclaim|compact|reset) mem_set "$1" ;;
+    *) echo "用法: optctl mem status|swappiness <0-200>|pressure <0-200>|reclaim|compact|reset" >&2; return 1 ;;
+  esac
+}
+
+cmd_maint() {
+  case "${1:-status}" in
+    status) mt_status ;;
+    trim) mt_trim || return 1; mt_status ;;
+    drop) mt_drop || return 1; mt_status ;;
+    clean) mt_clean || return 1; mt_status ;;
+    *)
+      echo "用法: optctl maint status|trim|drop|clean" >&2; return 1 ;;
+  esac
+}
+
+ACTION="$1"
+[ -n "$ACTION" ] && shift
+
+case "$ACTION" in
+  status) need_root "$@"; cmd_status ;;
+  info) need_root "$@"; cmd_info ;;
+  state) need_root "$@"; cmd_state ;;
+  config) need_root "$@"; cmd_config "$1" ;;
+  profiles) cmd_profiles ;;
+  apply) need_root "$@"; cmd_apply "$@" ;;
+  dns) need_root "$@"; cmd_dns "$@" ;;
+  wifi-power) need_root "$@"; cmd_wifi_power "$@" ;;
+  data-saver) need_root "$@"; cmd_data_saver "$@" ;;
+  saver) need_root "$@"; cmd_saver "$@" ;;
+  watchdog) need_root "$@"; cmd_watchdog "$@" ;;
+  update-block) need_root "$@"; cmd_update_block "$@" ;;
+  update-spoof) need_root "$@"; cmd_ota_spoof "$@" ;;
+  joyose) need_root "$@"; cmd_joyose "$@" ;;
+  av) need_root "$@"; cmd_av "$@" ;;
+  video) need_root "$@"; cmd_video "$@" ;;
+  power) need_root "$@"; cmd_power "$@" ;;
+  push) need_root "$@"; cmd_push "$@" ;;
+  telemetry) need_root "$@"; cmd_telemetry "$@" ;;
+  uperf) need_root "$@"; cmd_uperf "$@" ;;
+  asoul) need_root "$@"; cmd_asoul "$@" ;;
+  gameenhance) need_root "$@"; cmd_gameenhance "$@" ;;
+  thermal) need_root "$@"; cmd_thermal "$@" ;;
+  autoswitch) need_root "$@"; cmd_autoswitch "$@" ;;
+  updatecheck) need_root "$@"; cmd_updatecheck "$@" ;;
+  log-level) need_root "$@"; cmd_log_level "$@" ;;
+  battery) need_root "$@"; cmd_battery ;;
+  charge) need_root "$@"; cmd_charge "$1" ;;
+  unlock) need_root "$@"; cmd_unlock "$1" ;;
+  log) cmd_log "$@" ;;
+  diag) need_root "$@"; cmd_diag ;;
+  safe-mode) need_root "$@"; cmd_safe_mode "$1" ;;
+  session) need_root "$@"; cmd_session "$@" ;;
+  temp) need_root "$@"; cmd_session "$@" ;;
+  gamerate) need_root "$@"; cmd_gamerate "$1" ;;
+  game) need_root "$@"; cmd_game "$1" "$2" ;;
+  sched) need_root "$@"; cmd_sched "$@" ;;
+  tguard) need_root "$@"; cmd_tguard "$@" ;;
+  display) need_root "$@"; cmd_display "$@" ;;
+  dynrefresh) need_root "$@"; cmd_dynrefresh "$@" ;;
+  bypass) need_root "$@"; cmd_bypass "$@" ;;
+  mem) need_root "$@"; cmd_mem "$@" ;;
+  maint) need_root "$@"; cmd_maint "$@" ;;
+  reset) need_root "$@"; cmd_reset ;;
+  version|--version|-v) cmd_version ;;
+  ''|-h|--help|help) usage ;;
+  *)
+    echo "未知命令: $ACTION" >&2
+    usage
+    exit 1
+    ;;
+esac

@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f6fb">
+<meta name="description" content="澎湃OS 4 全能优化模块：网络协议栈、动态调度、游戏增强、温控显示、电池养护与更新屏蔽一体化 Root 模块。">
+<title>澎湃OS 4 全能优化 · HyperOS4-AllinOne</title>
+<link rel="icon" href="../webroot/favicon.png">
+<style>
+  :root{
+    --accent:#2f6bff;
+    --accent-soft:rgba(47,107,255,.12);
+    --ink:#171a20;
+    --muted:#6b7280;
+    --card:rgba(255,255,255,.72);
+    --card-border:rgba(20,24,32,.08);
+    --bg1:#eef3ff; --bg2:#f6f1ff; --bg3:#eefbf6;
+    --shadow:0 18px 50px rgba(31,45,80,.12);
+    --radius:22px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --ink:#f2f4f8; --muted:#9aa3b2;
+      --card:rgba(28,31,38,.66);
+      --card-border:rgba(255,255,255,.09);
+      --bg1:#101319; --bg2:#171422; --bg3:#101a16;
+      --shadow:0 18px 50px rgba(0,0,0,.45);
+    }
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    font:15px/1.7 -apple-system,BlinkMacSystemFont,"MiSans","PingFang SC","Microsoft YaHei",sans-serif;
+    color:var(--ink); min-height:100vh;
+    background:
+      radial-gradient(1100px 600px at 12% -10%, var(--bg1), transparent 60%),
+      radial-gradient(1000px 560px at 105% 8%, var(--bg2), transparent 55%),
+      radial-gradient(900px 520px at 50% 110%, var(--bg3), transparent 60%);
+    background-attachment:fixed;
+}
+  .wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+  /* nav */
+  nav{position:sticky;top:0;z-index:20;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+  .nav-inner{display:flex;align-items:center;justify-content:space-between;padding:14px 0}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.2px}
+  .brand img{width:32px;height:32px;border-radius:9px}
+  .nav-links{display:flex;gap:18px}
+  .nav-links a{color:var(--muted);text-decoration:none;font-size:14px}
+  .nav-links a:hover{color:var(--accent)}
+  /* hero */
+  header.hero{padding:64px 0 36px;text-align:center}
+  .badge{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;
+    background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:600;margin-bottom:18px}
+  h1{font-size:clamp(30px,5vw,46px);letter-spacing:.5px;line-height:1.25;margin-bottom:14px}
+  .sub{max-width:640px;margin:0 auto;color:var(--muted);font-size:16px}
+  .cta{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:28px}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:14px;
+    font-weight:600;text-decoration:none;font-size:15px;transition:transform .15s ease,box-shadow .15s ease}
+  .btn-primary{background:var(--accent);color:#fff;box-shadow:0 10px 24px rgba(47,107,255,.32)}
+  .btn-ghost{background:var(--card);border:1px solid var(--card-border);color:var(--ink)}
+  .btn:hover{transform:translateY(-2px)}
+  /* cards grid */
+  section{margin:40px 0}
+  .section-title{font-size:22px;font-weight:700;margin-bottom:6px}
+  .section-sub{color:var(--muted);margin-bottom:22px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .card{background:var(--card);border:1px solid var(--card-border);border-radius:var(--radius);
+    padding:22px;box-shadow:var(--shadow);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+  .card .ico{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;margin-bottom:12px;
+    background:var(--accent-soft);font-size:20px}
+  .card h3{font-size:16px;margin-bottom:6px}
+  .card p{color:var(--muted);font-size:13.5px}
+  /* profiles */
+  .profiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  .profile{background:var(--card);border:1px solid var(--card-border);border-radius:18px;padding:18px;text-align:center}
+  .profile b{display:block;font-size:15px;margin-bottom:4px}
+  .profile span{color:var(--muted);font-size:12.5px}
+  /* compat strip */
+  .compat{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+  .chip{padding:8px 16px;border-radius:999px;background:var(--card);border:1px solid var(--card-border);
+    color:var(--muted);font-size:13px;font-weight:500}
+  footer{margin:56px 0 30px;text-align:center;color:var(--muted);font-size:13px}
+  footer .links{display:flex;gap:16px;justify-content:center;margin-bottom:14px}
+  footer .links a{color:var(--accent);text-decoration:none}
+  @media (max-width:880px){
+    .grid{grid-template-columns:repeat(2,1fr)}
+    .profiles{grid-template-columns:repeat(2,1fr)}
+  }
+  @media (max-width:560px){
+    .grid{grid-template-columns:1fr}
+    .profiles{grid-template-columns:1fr}
+    header.hero{padding:40px 0 24px}
+  }
+</style>
+</head>
+<body>
+<nav>
+  <div class="wrap nav-inner">
+    <div class="brand"><img src="../webroot/icon-192.png" alt="模块图标">HyperOS4-AllinOne</div>
+    <div class="nav-links">
+      <a href="https://github.com/Kzuau/HyperOS4-AllinOne" target="_blank" rel="noopener">源码仓库</a>
+      <a href="https://kzuau.github.io/" target="_blank" rel="noopener">作者主页</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero wrap">
+  <span class="badge">版本 v1.30.1 · 澎湃OS 4 全机型适配</span>
+  <h1>澎湃OS 4 全能优化</h1>
+  <p class="sub">网络协议栈调优、Uperf 动态调度、游戏增强、温控 / 显示 / 电池养护、更新屏蔽一体化 Root 模块，配可视化控制台；不改系统分区，重启即还原。</p>
+  <div class="cta">
+    <a class="btn btn-primary" href="https://github.com/Kzuau/HyperOS4-AllinOne" target="_blank" rel="noopener">查看源码仓库</a>
+    <a class="btn btn-ghost" href="https://www.coolapk.com/u/45405128" target="_blank" rel="noopener">酷安主页</a>
+  </div>
+</header>
+
+<section class="wrap">
+  <h2 class="section-title">功能一览</h2>
+  <p class="section-sub">在运行期调整内核参数与系统设置项，全部改动可一键回滚。</p>
+  <div class="grid">
+    <div class="card">
+      <div class="ico">🛰️</div>
+      <h3>网络协议栈</h3>
+      <p>BBR + fq 队列、收发缓冲、TFO、私有 DoT DNS、WiFi 省电与流量节省，改善弱网吞吐与解析延迟。</p>
+    </div>
+    <div class="card">
+      <div class="ico">⚙️</div>
+      <h3>Uperf 动态调度</h3>
+      <p>按前台应用实时调度 CPU/GPU，切档时同步切换 uperf 模式并回读校验，告别静态锁频一刀切。</p>
+    </div>
+    <div class="card">
+      <div class="ico">🎮</div>
+      <h3>游戏增强</h3>
+      <p>视频插帧与画质增强、滚动优化、ULL 音频、触感与预取属性放开，帧率与跟手性同步提升。</p>
+    </div>
+    <div class="card">
+      <div class="ico">🌡️</div>
+      <h3>温控与显示</h3>
+      <p>温度墙按档位压频，刷新率上下限、动态刷新、视频高刷适配，显示项跟随档位切换。</p>
+    </div>
+    <div class="card">
+      <div class="ico">🔋</div>
+      <h3>电池养护</h3>
+      <p>读取真实设计 / 满充容量与健康度，可设充电上限到点停充，延缓长期满电老化。</p>
+    </div>
+    <div class="card">
+      <div class="ico">🛡️</div>
+      <h3>更新屏蔽与查杀</h3>
+      <p>运行时改写版本增量号并做出网拦截；开机与定时扫描异常进程、临时载荷与高危权限组合。</p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2 class="section-title">四个档位</h2>
+  <p class="section-sub">按场景切换，频率与网络参数全部跟随档位。</p>
+  <div class="profiles">
+    <div class="profile"><b>均衡</b><span>日常长期使用，收上限 + 管后台</span></div>
+    <div class="profile"><b>省电</b><span>待机长续航，主动做减法</span></div>
+    <div class="profile"><b>性能</b><span>抬下限全放开，重载任务优先上大核</span></div>
+    <div class="profile"><b>竞技</b><span>全核在线锁频，帧时间更平</span></div>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2 class="section-title">兼容环境</h2>
+  <p class="section-sub">缺什么就跳过什么，不影响其余优化。</p>
+  <div class="compat">
+    <span class="chip">KernelSU / Next</span>
+    <span class="chip">APatch</span>
+    <span class="chip">Magisk 26+</span>
+    <span class="chip">骁龙 / 天玑双平台</span>
+    <span class="chip">arm64 最佳适配</span>
+  </div>
+</section>
+
+<footer class="wrap">
+  <div class="links">
+    <a href="https://github.com/Kzuau/HyperOS4-AllinOne" target="_blank" rel="noopener">源码仓库</a>
+    <a href="https://kzuau.github.io/" target="_blank" rel="noopener">作者主页</a>
+    <a href="https://www.coolapk.com/u/45405128" target="_blank" rel="noopener">酷安</a>
+  </div>
+  <p>QQ 群：1054931641　·　作者：KzuAU（鱿鱼炖墨汁）</p>
+  <p style="margin-top:8px">本模块仅在运行期调整内核参数与系统设置项，不修改系统分区；刷入与使用的后果由使用者自行承担。</p>
+</footer>
+</body>
+</html>

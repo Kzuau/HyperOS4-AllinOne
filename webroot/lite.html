@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>控制台 · 极简版</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:18px 16px 40px;background:#ffffff;color:#171a1f;
+       font:14px/1.7 -apple-system,BlinkMacSystemFont,"MiSans","PingFang SC",sans-serif;
+       -webkit-text-size-adjust:100%}
+  h1{margin:0 0 2px;font-size:19px;font-weight:700;letter-spacing:.2px}
+  .sub{margin:0 0 16px;color:#7b828c;font-size:11.5px}
+  .box{background:#fff;border:3px solid #1a1a1a;border-radius:0;padding:12px 13px;margin:0 0 12px;
+       box-shadow:4px 4px 0 #1a1a1a}
+  .box h2{margin:0 0 8px;font-size:13px;font-weight:800;letter-spacing:.04em}
+  pre{margin:0;font:11.5px/1.65 ui-monospace,"SF Mono",monospace;white-space:pre-wrap;word-break:break-all;color:#2a2f37}
+  .kv{display:flex;justify-content:space-between;gap:12px;padding:3px 0;font-size:12.5px;border-bottom:1px dashed rgba(20,23,28,.08)}
+  .kv:last-child{border-bottom:0}
+  .kv b{font-weight:600;color:#5a616b}
+  .btns{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+  button{flex:1 1 46%;min-height:44px;border:3px solid #1a1a1a;border-radius:0;background:#ff3333;color:#fff;
+         font-size:13px;font-weight:800;letter-spacing:.04em;box-shadow:3px 3px 0 #1a1a1a}
+  button.ghost{background:#fff;color:#1a1a1a}
+  button:active{transform:translate(3px,3px);box-shadow:none}
+  .tip{color:#8b919b;font-size:11.5px;line-height:1.65;margin:10px 0 0}
+  .warn{color:#b4552f}
+  a{color:#1a55d6}
+</style>
+</head>
+<body>
+<h1>澎湃OS 4 全能优化</h1>
+<p class="sub" id="sub">极简版 · 只做只读检查与三个常用操作</p>
+
+<div class="box">
+  <h2>运行环境</h2>
+  <div id="envBox"><div class="kv"><b>状态</b><span>正在探测…</span></div></div>
+</div>
+
+<div class="box">
+  <h2>模块状态</h2>
+  <pre id="statBox">正在读取…</pre>
+</div>
+
+<div class="btns">
+  <button data-cmd="apply">重新应用当前档位</button>
+  <button class="ghost" data-cmd="update-on">屏蔽系统更新</button>
+  <button class="ghost" data-cmd="update-off">恢复系统更新</button>
+  <button class="ghost" data-cmd="reload">刷新本页数据</button>
+</div>
+
+<div class="box">
+  <h2>社区</h2>
+  <div class="kv"><b>QQ 群</b><span>1054931641</span></div>
+  <div class="kv"><b>GitHub</b><span><a href="https://kzuau.github.io/" target="_blank" rel="noopener">kzuau.github.io</a></span></div>
+</div>
+
+<p class="tip" id="msg"></p>
+<p class="tip">这个页面不加载壁纸、不用模糊效果、也不依赖任何外部资源，用来判断问题出在 WebView 兼容性还是模块本身。主页面在内存充足、WebView 正常时能显示，这里也能显示，说明只是主页面的渲染兼容问题。</p>
+
+<script>
+(function(){
+  'use strict';
+  var MOD = '/data/adb/modules/hyperos4_opt';
+  var $ = function(id){ return document.getElementById(id); };
+  var bridgeName = '';
+
+  function pickBridge(){
+    try{
+      if (window.ksu && typeof window.ksu.exec === 'function'){ bridgeName='KernelSU'; return window.ksu; }
+      if (window.kernelsu && typeof window.kernelsu.exec === 'function'){ bridgeName='KernelSU'; return window.kernelsu; }
+      if (window.mmrl && typeof window.mmrl.exec === 'function'){ bridgeName='MMRL'; return window.mmrl; }
+      if (window.apatch && typeof window.apatch.exec === 'function'){ bridgeName='APatch'; return window.apatch; }
+    }catch(e){}
+    return null;
+  }
+
+  function exec(cmd){
+    return new Promise(function(resolve){
+      var b = pickBridge();
+      if (!b){ resolve({errno:-2, stdout:'', stderr:'没有可用的执行桥接'}); return; }
+      var done = false, timer = setTimeout(function(){
+        if (done) return; done = true;
+        resolve({errno:-1, stdout:'', stderr:'执行超时'});
+      }, 25000);
+      function fin(errno, out, err){
+        if (done) return; done = true; clearTimeout(timer);
+        resolve({errno: errno == null ? 0 : errno, stdout: out == null ? '' : String(out), stderr: err == null ? '' : String(err)});
+      }
+      var cb = 'h4lite_' + Date.now() + '_' + Math.floor(Math.random()*1e6);
+      window[cb] = function(errno, out, err){ fin(errno, out, err); };
+      try {
+        b.exec(cmd, JSON.stringify({cwd:'/', env:{PATH:'/system/bin:/system/xbin:/sbin'}}), cb);
+        return;
+      }catch(e){}
+      try { b.exec(cmd, {cwd:'/'}, cb); return; } catch(e){}
+      try { b.exec(cmd, cb); return; } catch(e){}
+      fin(-3, '', '桥接调用失败');
+    });
+  }
+
+  function line(k, v){
+    return '<div class="kv"><b>' + k + '</b><span>' + (v == null || v === '' ? '—' : String(v)) + '</span></div>';
+  }
+
+  function renderEnv(){
+    var rows = line('执行桥接', bridgeName || '未注入（只读预览）');
+    rows += line('页面宽度', window.innerWidth + 'px');
+    rows += line('像素比', window.devicePixelRatio || 1);
+    var m = /Chrome\/([0-9]+)/.exec(navigator.userAgent || '');
+    rows += line('内核版本', m ? ('Chromium ' + m[1]) : '未知');
+    rows += line('内存提示', (navigator.deviceMemory || '未知') + (navigator.deviceMemory ? ' GB' : ''));
+    rows += line('核心数', navigator.hardwareConcurrency || '未知');
+    $('envBox').innerHTML = rows;
+  }
+
+  var ACTIONS = {
+    'apply':       {cmd: 'sh ' + MOD + '/optctl apply',            tip: '已按当前档位重新应用'},
+    'update-on':   {cmd: 'sh ' + MOD + '/optctl update-block on',   tip: '系统更新已屏蔽'},
+    'update-off':  {cmd: 'sh ' + MOD + '/optctl update-block off',  tip: '系统更新已恢复'},
+    'reload':      {cmd: '',                                        tip: ''}
+  };
+
+  function setMsg(t, bad){
+    var el = $('msg');
+    el.textContent = t || '';
+    el.className = 'tip' + (bad ? ' warn' : '');
+  }
+
+  function load(){
+    $('statBox').textContent = '正在读取…';
+    exec('sh ' + MOD + '/optctl info').then(function(r){
+      var out = (r.stdout || '').replace(/\s+$/, '');
+      if (!out){
+        $('statBox').textContent = '读不到模块状态：' + (r.stderr || ('errno ' + r.errno)) + '\n\n如果这一行也在，说明桥接能执行命令，但 optctl 没返回内容，请检查模块是否完整安装。';
+        return;
+      }
+      var keys = ['VERSION','PROFILE','SESSION_MODE','UPDATE','SMART_FPS','VIDEO','CC','QDISC'];
+      var got = {};
+      out.split('\n').forEach(function(l){
+        var i = l.indexOf('=');
+        if (i > 0) got[l.slice(0, i).trim()] = l.slice(i + 1).trim();
+      });
+      var rows = [];
+      keys.forEach(function(k){ if (got[k] != null) rows.push(k + '  ' + got[k]); });
+      $('statBox').textContent = rows.length ? rows.join('\n') : out.slice(0, 900);
+    });
+  }
+
+  document.addEventListener('click', function(ev){
+    var btn = ev.target && ev.target.closest ? ev.target.closest('button[data-cmd]') : null;
+    if (!btn) return;
+    var key = btn.getAttribute('data-cmd');
+    var act = ACTIONS[key];
+    if (!act) return;
+    if (key === 'reload'){ setMsg(''); load(); return; }
+    setMsg('正在执行…');
+    exec(act.cmd).then(function(r){
+      if (r.errno === 0){ setMsg(act.tip); } else { setMsg('执行失败：' + (r.stderr || ('errno ' + r.errno)), true); }
+      load();
+    });
+  });
+
+  try { renderEnv(); } catch(e){}
+  load();
+})();
+</script>
+</body>
+</html>

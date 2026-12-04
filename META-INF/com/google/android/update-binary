@@ -1,0 +1,122 @@
+#!/sbin/sh
+# 独立安装入口：Magisk / KernelSU / KernelSU-Next / APatch 通用
+# 优先复用各框架自带的 install_module，缺失或失败时走内置解压流程。
+# 内置流程会先备份旧模块，校验新模块后再替换，避免升级失败把旧版删没。
+
+umask 022
+
+OUTFD=$2
+ZIPFILE=$3
+# 个别管理器会传空或非数字 fd；归一成空串，避免 echo >&"" 语法错误
+case "$OUTFD" in ''|*[!0-9]*) OUTFD="" ;; esac
+MODULE_ID=hyperos4_opt
+MODID="$MODULE_ID"
+export MODID
+
+ui_print() {
+  if [ -n "$OUTFD" ]; then
+    echo "ui_print $1" >&"$OUTFD" 2>/dev/null
+    echo "ui_print" >&"$OUTFD" 2>/dev/null
+  fi
+  echo "$1"
+}
+
+abort() {
+  ui_print "$1"
+  if [ -n "$OUTFD" ]; then
+    echo "abort $1" >&"$OUTFD" 2>/dev/null
+  fi
+  exit 1
+}
+
+[ -f "$ZIPFILE" ] || abort "! 找不到模块包: $ZIPFILE"
+
+mount /data 2>/dev/null
+
+# ---- 1) 有框架工具链时走标准流程 ----
+for uf in /data/adb/magisk/util_functions.sh \
+          /data/adb/ksu/bin/util_functions.sh \
+          /data/adb/ksu/lib/util_functions.sh \
+          /data/adb/apatch/util_functions.sh \
+          /data/adb/ap/util_functions.sh; do
+  [ -f "$uf" ] || continue
+  . "$uf" 2>/dev/null
+  if command -v install_module >/dev/null 2>&1; then
+    if install_module; then
+      exit 0
+    fi
+    ui_print "! 框架安装失败，改用内置流程"
+    break
+  fi
+done
+
+# ---- 2) 兜底：自行解压到 modules_update ----
+ui_print "- 使用内置安装流程"
+MODPATH=/data/adb/modules_update/$MODULE_ID
+rm -rf "$MODPATH" 2>/dev/null
+mkdir -p "$MODPATH" 2>/dev/null || abort "! 无法创建模块目录（/data 空间不足或未挂载）"
+
+# 找解压工具：优先系统 unzip，再找各 Root 管理器内置的 busybox
+UNZIP_CMD=""
+for u in /system/bin/unzip /system/xbin/unzip \
+         /data/adb/ksu/bin/busybox /data/adb/ksud/busybox \
+         /data/adb/magisk/busybox /data/adb/apatch/bin/busybox \
+         /data/adb/apatch/busybox /data/adb/ap/bin/busybox \
+         /data/adb/apd/busybox /data/adb/modules/busybox-ndk/system/bin/busybox; do
+  [ -x "$u" ] || continue
+  case "$u" in
+    *busybox) UNZIP_CMD="$u unzip -o" ;;
+    *) UNZIP_CMD="$u -o" ;;
+  esac
+  break
+done
+if [ -z "$UNZIP_CMD" ]; then
+  if command -v unzip >/dev/null 2>&1; then
+    UNZIP_CMD="unzip -o"
+  elif command -v busybox >/dev/null 2>&1; then
+    UNZIP_CMD="busybox unzip -o"
+  fi
+fi
+[ -n "$UNZIP_CMD" ] || abort "! 缺少解压工具（系统 unzip / busybox 均不可用）"
+
+$UNZIP_CMD "$ZIPFILE" -d "$MODPATH" >/dev/null 2>&1 || abort "! 解压失败"
+[ -f "$MODPATH/module.prop" ] || abort "! 安装包结构异常（缺少 module.prop）"
+
+# 目录 0755、文件 0644，随后由 customize.sh 给可执行文件单独加执行位
+find "$MODPATH" -type d 2>/dev/null | while read -r d; do chmod 0755 "$d" 2>/dev/null; done
+find "$MODPATH" -type f 2>/dev/null | while read -r f; do chmod 0644 "$f" 2>/dev/null; done
+
+if [ -f "$MODPATH/customize.sh" ]; then
+  ( cd "$MODPATH" && MODPATH="$MODPATH" OUTFD="$OUTFD" sh "$MODPATH/customize.sh" ) || abort "! 安装脚本执行失败"
+fi
+[ -f "$MODPATH/module.prop" ] || abort "! 安装脚本执行后 module.prop 丢失"
+
+# ---- 3) 替换正式模块目录：先备份旧版，校验成功后再删备份 ----
+mkdir -p /data/adb/modules 2>/dev/null
+TARGET="/data/adb/modules/$MODULE_ID"
+OLD="$TARGET.old.$$"
+rm -rf "$OLD" 2>/dev/null
+if [ -e "$TARGET" ]; then
+  mv "$TARGET" "$OLD" 2>/dev/null || abort "! 无法备份旧模块（目录被占用或权限不足）"
+fi
+
+if ! mv "$MODPATH" "$TARGET" 2>/dev/null; then
+  mkdir -p "$TARGET" 2>/dev/null
+  if ! cp -af "$MODPATH/." "$TARGET/" 2>/dev/null && ! cp -R "$MODPATH/." "$TARGET/" 2>/dev/null; then
+    rm -rf "$TARGET" 2>/dev/null
+    [ -e "$OLD" ] && mv "$OLD" "$TARGET" 2>/dev/null
+    abort "! 无法写入模块目录，已恢复旧版"
+  fi
+  rm -rf "$MODPATH" 2>/dev/null
+fi
+
+if [ ! -f "$TARGET/module.prop" ]; then
+  rm -rf "$TARGET" 2>/dev/null
+  [ -e "$OLD" ] && mv "$OLD" "$TARGET" 2>/dev/null
+  abort "! 模块落盘校验失败，已恢复旧版"
+fi
+
+rm -rf "$OLD" 2>/dev/null
+chmod 0755 "$TARGET" 2>/dev/null
+ui_print "- 安装完成；KernelSU 热安装可立即在控制台应用，其他管理器重启后生效；临时 Root 重启后需重新提权再应用"
+exit 0

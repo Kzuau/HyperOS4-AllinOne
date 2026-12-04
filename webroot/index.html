@@ -1,0 +1,3303 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="dark light">
+<script>
+/* 首帧前的能力检测：不支持的 WebView 直接进兼容模式，避免半透明/模糊把渲染器压垮 */
+(function(){
+  try{
+    var d = document.documentElement;
+    var ok = false;
+    try{
+      ok = !!(window.CSS && CSS.supports &&
+        (CSS.supports('backdrop-filter','blur(2px)') || CSS.supports('-webkit-backdrop-filter','blur(2px)')));
+    }catch(e){ ok = false; }
+    var ua = navigator.userAgent || '';
+    var cm = /Chrome\/([0-9]+)/.exec(ua);
+    var chromeVer = cm ? parseInt(cm[1], 10) : 0;
+    /* Chromium 110 之前对 backdrop-filter 与 dvh 支持都不完整，直接进兼容模式 */
+    if (chromeVer && chromeVer < 110) ok = false;
+    if (!ok) d.className = (d.className ? d.className + ' ' : '') + 'lite compat';
+    d.setAttribute('data-boot','1');
+  }catch(e){
+    try{ document.documentElement.setAttribute('data-boot','0'); }catch(e2){}
+  }
+})();
+</script>
+<title>澎湃OS 4 全能优化 · 控制台</title>
+<style>
+:root{
+  --accent:#5b86ff; --accent-rgb:91,134,255;
+  --bg:#0a0b0d;
+  --surface:rgba(23,26,31,.78);
+  --surface-solid:#171a1f;
+  --surface2:rgba(255,255,255,.065);
+  --ink:#f3f5f7;
+  --muted:#a3aab4;
+  --muted2:#7d848e;
+  --line:rgba(255,255,255,.10);
+  --line-strong:rgba(255,255,255,.16);
+  --shadow:0 24px 60px rgba(0,0,0,.45);
+  --r:22px;
+  --blur:blur(14px) saturate(1.2);
+  --mono:"SF Mono","Roboto Mono","JetBrains Mono",ui-monospace,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"MiSans","HarmonyOS Sans SC","Xiaomi Sans","PingFang SC","Noto Sans SC","Helvetica Neue",sans-serif;
+}
+/* 浅色变量只在下方「浅色 · 樱雾玻璃」里定义一次；旧版米黄皮的同名变量块已删除，
+   以前两套变量并存，后面的赢，看着没差别，但多出一份永远不会生效的皮肤。 */
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:#07080a; color:var(--ink);
+  font-family:var(--sans); font-size:14px; line-height:1.5;
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+  overscroll-behavior:none;
+}
+body::before{
+  content:""; position:fixed; inset:0; pointer-events:none;
+  background:
+    radial-gradient(52% 42% at 50% 12%,rgba(84,104,150,.24),transparent 70%),
+    radial-gradient(38% 30% at 88% 88%,rgba(255,110,60,.10),transparent 70%),
+    linear-gradient(180deg,#101217,#060709 72%);
+}
+button,input{font-family:inherit}
+button{-webkit-tap-highlight-color:transparent}
+a{color:inherit}
+
+.stage{position:fixed;inset:0;display:grid;place-items:center}
+#app{
+  position:relative; width:390px; height:844px; max-width:100vw; max-height:100dvh;
+  overflow:hidden; border-radius:38px; isolation:isolate;
+  background:
+    radial-gradient(110% 62% at 108% -8%,rgba(var(--accent-rgb),.17),transparent 58%),
+    radial-gradient(80% 46% at -18% 20%,rgba(255,255,255,.055),transparent 62%),
+    linear-gradient(178deg,#101216 0%,#0a0b0e 58%,#08090b 100%);
+  box-shadow:0 40px 120px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.08);
+}
+#app::after{
+  content:""; position:absolute; inset:0; z-index:0; pointer-events:none; opacity:.55;
+  background-image:linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.018) 1px,transparent 1px);
+  background-size:24px 24px;
+  mask-image:linear-gradient(180deg,#000 0%,transparent 70%);
+}
+html[data-theme="light"] #app::after{opacity:.35;background-image:linear-gradient(rgba(20,23,28,.028) 1px,transparent 1px),linear-gradient(90deg,rgba(20,23,28,.022) 1px,transparent 1px)}
+@media (max-width:520px){#app{width:100%;height:100%;max-height:100dvh;border-radius:0;box-shadow:none}.stage{inset:0}}
+
+/* ── 顶栏 ───────────────────────────────── */
+.bar{
+  position:absolute; top:0; left:0; right:0; z-index:30;
+  padding:calc(env(safe-area-inset-top) + 13px) 18px 11px;
+  background:linear-gradient(180deg,rgba(10,11,14,.92) 0%,rgba(10,11,14,.62) 66%,transparent 100%);
+  backdrop-filter:blur(12px) saturate(1.15);
+  -webkit-backdrop-filter:blur(12px) saturate(1.15);
+}
+html[data-theme="light"] .bar{background:linear-gradient(180deg,rgba(246,243,237,.94) 0%,rgba(246,243,237,.62) 66%,transparent 100%)}
+.bar-in{display:flex;align-items:center;gap:11px}
+.logo{
+  width:38px;height:38px;border-radius:13px;overflow:hidden;flex:none;position:relative;
+  border:1px solid var(--line-strong); background:var(--surface2);
+  box-shadow:0 6px 18px rgba(0,0,0,.22);
+}
+.logo img{width:100%;height:100%;object-fit:cover;display:block}
+.brand{min-width:0;flex:1}
+.brand h1{
+  margin:0; font-size:15.5px; line-height:1.25; font-weight:680; letter-spacing:.01em;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.meta{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:10.5px;color:var(--muted);white-space:nowrap}
+.pill{
+  display:inline-flex;align-items:center;height:17px;padding:0 6px;border-radius:6px;
+  background:var(--surface2);border:1px solid var(--line);color:var(--ink);
+  font-family:var(--mono);font-size:10px;letter-spacing:.02em;
+}
+.m-txt{overflow:hidden;text-overflow:ellipsis;max-width:132px}
+.live{display:inline-flex;align-items:center;gap:4px;color:var(--muted)}
+.live i{width:5px;height:5px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.13)}
+.theme-btn{
+  width:38px;height:38px;flex:none;border-radius:13px;border:1px solid var(--line);
+  background:var(--surface2);color:var(--ink);display:grid;place-items:center;cursor:pointer;
+  transition:background .2s,color .2s;
+}
+.theme-btn svg{width:17px;height:17px}
+.theme-btn:active{background:rgba(var(--accent-rgb),.16)}
+
+/* ── 滚动区与版心 ───────────────────────── */
+.appscroll{
+  position:absolute;top:0;left:0;right:0;bottom:calc(72px + env(safe-area-inset-bottom));z-index:1;
+  overflow-y:auto;overflow-x:hidden;
+  padding:calc(env(safe-area-inset-top) + 76px) 0 104px;
+  scrollbar-width:none; -webkit-overflow-scrolling:touch;
+}
+.appscroll::-webkit-scrollbar{display:none}
+.wrap{padding:0 16px;max-width:520px;margin:0 auto}
+.page{display:none;padding-bottom:4px}
+.page.on{display:block}
+
+/* ── 通用卡 ─────────────────────────────── */
+.card{
+  position:relative;margin:0 0 13px;padding:17px 18px;border-radius:var(--r);
+  background:linear-gradient(165deg,rgba(24,20,30,.72),rgba(14,11,19,.60));
+  border:1px solid var(--line); box-shadow:0 12px 30px rgba(0,0,0,.30);
+  contain:layout style;
+}
+html[data-theme="light"] .card{background:linear-gradient(165deg,rgba(255,255,255,.90),rgba(255,252,255,.78));border-color:rgba(255,255,255,.9);box-shadow:0 12px 26px rgba(133,62,96,.10)}
+.card.flat{box-shadow:none}
+.kicker{display:flex;align-items:center;gap:8px;min-height:18px;margin-bottom:9px}
+.kicker .k{
+  font-size:11px;font-weight:650;letter-spacing:.06em;color:var(--ink);
+  display:inline-flex;align-items:center;gap:7px;
+}
+.kicker .k::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.14)}
+.kicker .s{margin-left:auto;font-size:10.5px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.kicker .s button{appearance:none;border:0;background:transparent;color:var(--accent);font-size:11px;font-weight:650;cursor:pointer;min-height:24px;padding:2px 2px}
+.phead{margin:14px 2px 16px}
+.phead .num{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;color:var(--accent);margin-bottom:8px;display:block}
+.phead h2{margin:0;font-size:29px;line-height:1.12;letter-spacing:-.035em;font-weight:720}
+.phead p{margin:9px 0 0;font-size:12px;line-height:1.72;color:var(--muted);max-width:335px}
+.pnote{margin:11px 0 0;font-size:11.5px;line-height:1.7;color:var(--muted)}
+.pnote b{color:var(--ink);font-weight:600}
+.notice{
+  display:flex;gap:9px;align-items:flex-start;margin:2px 0 13px;padding:12px 13px;
+  border-radius:16px;border:1px solid rgba(var(--accent-rgb),.28);
+  background:rgba(var(--accent-rgb),.09);color:var(--muted);font-size:11.5px;line-height:1.6;
+}
+.notice svg{width:16px;height:16px;flex:none;color:var(--accent);margin-top:1px}
+.tempbar{
+  display:none;gap:10px;align-items:center;margin:2px 0 13px;padding:11px 12px;
+  border-radius:16px;border:1px solid rgba(255,176,92,.35);
+  background:linear-gradient(135deg,rgba(255,176,92,.12),rgba(255,255,255,.04));
+  color:var(--muted);font-size:11.5px;line-height:1.55;
+}
+.tempbar.on{display:flex}
+.tempbar .tb-ic{width:30px;height:30px;border-radius:10px;flex:none;display:grid;place-items:center;background:rgba(255,176,92,.16);color:#ffb05c}
+.tempbar .tb-ic svg{width:16px;height:16px}
+.tempbar .tb-txt{min-width:0;flex:1}
+.tempbar .tb-txt b{display:block;color:var(--ink);font-size:11.5px;font-weight:680;margin-bottom:2px}
+.tempbar .tb-txt span{display:block;color:var(--muted);font-size:10.5px}
+.tempbar button{
+  appearance:none;border:1px solid rgba(255,176,92,.38);background:rgba(255,176,92,.16);
+  color:#b86a1f;border-radius:11px;padding:7px 10px;font-family:inherit;font-size:10.5px;
+  font-weight:650;min-height:30px;flex:none;cursor:pointer;
+}
+.tempbar button:disabled{opacity:.55}
+html[data-theme="light"] .tempbar{
+  background:linear-gradient(135deg,rgba(255,247,236,.92),rgba(255,252,255,.68));
+  border-color:rgba(214,133,52,.30);color:#7d5a3a;
+  box-shadow:0 8px 20px rgba(129,62,94,.08), inset 0 1px 0 rgba(255,255,255,.86);
+}
+html[data-theme="light"] .tempbar .tb-ic{background:rgba(214,133,52,.13);color:#b86a1f}
+html[data-theme="light"] .tempbar .tb-txt b{color:#3a2330}
+html[data-theme="light"] .tempbar .tb-txt span{color:#7d5a3a}
+html[data-theme="light"] .tempbar button{background:rgba(214,133,52,.12);color:#a65c16}
+
+/* ── 首页 / 仪表主视觉 ───────────────────── */
+.hero{
+  padding:18px 17px 15px;border-radius:28px;overflow:hidden;color:#f4f6f8;
+  border:1px solid rgba(255,255,255,.13);
+  background:
+    radial-gradient(78% 110% at 104% 0%,rgba(var(--accent-rgb),.40),transparent 56%),
+    radial-gradient(60% 80% at -8% 100%,rgba(255,255,255,.08),transparent 60%),
+    linear-gradient(156deg,#1c2026 0%,#12151a 58%,#0d0f13 100%);
+  box-shadow:0 26px 70px rgba(0,0,0,.46), inset 0 1px 0 rgba(255,255,255,.18);
+  backdrop-filter:none;
+}
+html[data-theme="light"] .hero{
+  color:#f4f6f8;border-color:rgba(255,255,255,.16);
+  background:
+    radial-gradient(78% 110% at 104% 0%,rgba(var(--accent-rgb),.40),transparent 56%),
+    radial-gradient(60% 80% at -8% 100%,rgba(255,255,255,.08),transparent 60%),
+    linear-gradient(156deg,#1c2026 0%,#12151a 58%,#0d0f13 100%);
+}
+.hero-wave{position:absolute;right:-34px;top:22px;width:268px;height:168px;opacity:.5;pointer-events:none}
+.hero-head{position:relative;z-index:1;display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.eyebrow{
+  display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:10px;
+  letter-spacing:.14em;text-transform:uppercase;color:rgba(244,246,248,.66)
+}
+.eyebrow::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px rgba(var(--accent-rgb),.16)}
+.hero-h{margin:8px 0 0;font-size:25px;line-height:1.12;letter-spacing:-.045em;font-weight:730;max-width:225px}
+.hero-state{display:flex;flex-direction:column;align-items:flex-end;gap:6px;padding-top:2px}
+.hint{font-size:10.5px;color:rgba(244,246,248,.58);white-space:nowrap}
+.auto-tag{
+  display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:8px;
+  background:rgba(var(--accent-rgb),.16);border:1px solid rgba(var(--accent-rgb),.38);
+  color:#fff;font-size:10.5px;font-weight:600;
+}
+.auto-tag svg{width:11px;height:11px}
+
+.gauge-row{position:relative;z-index:1;display:flex;align-items:center;gap:16px;margin-top:13px}
+.ring-wrap{position:relative;width:124px;height:124px;flex:none}
+.ring-wrap svg{width:124px;height:124px;display:block}
+.ring-bg{fill:none;stroke:rgba(255,255,255,.12);stroke-width:9}
+.ring-fg{fill:none;stroke:var(--accent);stroke-width:9;stroke-linecap:round;stroke-dasharray:226.2;stroke-dashoffset:85;transition:stroke-dashoffset .55s cubic-bezier(.2,.7,.2,1);filter:drop-shadow(0 0 10px rgba(var(--accent-rgb),.45))}
+.ring-txt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+.ring-num{display:flex;align-items:baseline;justify-content:center;gap:1px;line-height:1}
+.ring-txt b{font-family:var(--mono);font-size:40px;letter-spacing:-.07em;font-weight:600}
+.ring-txt span{font-size:11px;color:var(--accent);font-family:var(--mono);margin-top:0}
+.ring-txt em{font-style:normal;font-size:10px;letter-spacing:.09em;color:rgba(244,246,248,.52);margin-top:7px}
+.st-grid{flex:1;min-width:0;display:grid;grid-template-columns:1fr 1fr;gap:0;border-left:1px solid rgba(255,255,255,.10)}
+.st{padding:2px 0 9px 12px;min-width:0}
+.st:nth-child(n+3){padding-top:10px;border-top:1px solid rgba(255,255,255,.09)}
+.st em{display:block;font-style:normal;font-size:10px;color:rgba(244,246,248,.52);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st b{display:block;margin-top:3px;font-family:var(--mono);font-size:13px;font-weight:500;color:#f2f4f7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.modes{position:relative;z-index:1;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:15px}
+.mode{
+  appearance:none;border:1px solid rgba(255,255,255,.11);border-radius:13px;
+  background:rgba(255,255,255,.045);color:rgba(244,246,248,.70);
+  padding:9px 6px 8px;display:flex;flex-direction:column;align-items:center;gap:4px;
+  cursor:pointer;transition:background .22s,border-color .22s,color .22s;
+}
+.mode .m-top{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;position:relative}
+.m-ico{display:inline-flex;width:17px;height:17px;color:inherit;opacity:.92}
+.m-ico svg{width:17px;height:17px}
+.m-n{font-size:12px;font-weight:650;letter-spacing:.01em}
+.m-d{display:none}
+.tick{position:absolute;right:1px;top:-1px;width:4px;height:4px;border-radius:50%;background:transparent}
+.mode.on{background:rgba(var(--accent-rgb),.18);border-color:rgba(var(--accent-rgb),.52);color:#fff;box-shadow:inset 0 0 0 1px rgba(var(--accent-rgb),.15)}
+.mode.on .tick{background:var(--accent);box-shadow:0 0 0 2px rgba(var(--accent-rgb),.24)}
+.mode.on .m-ico{color:var(--accent)}
+.mode:active{transform:scale(.975)}
+
+.mdesc{
+  position:relative;z-index:1;margin-top:12px;font-size:11.5px;line-height:1.68;
+  color:rgba(244,246,248,.62);min-height:38px;
+}
+.mdesc b{color:rgba(255,255,255,.92);font-weight:600}
+.acts{position:relative;z-index:1;display:grid;grid-template-columns:1.5fr 1fr;gap:8px;margin-top:13px}
+.btn{
+  height:44px;border-radius:14px;border:1px solid var(--line-strong);cursor:pointer;
+  background:var(--surface2);color:var(--ink);font-size:12.5px;font-weight:650;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  transition:background .2s,border-color .2s,opacity .2s;
+}
+.btn.primary{
+  border-color:transparent;color:#fff;
+  background:linear-gradient(135deg,rgba(var(--accent-rgb),1),rgba(var(--accent-rgb),.76));
+  box-shadow:0 10px 26px rgba(var(--accent-rgb),.25), inset 0 1px 0 rgba(255,255,255,.28);
+}
+.btn.ghost{background:rgba(255,255,255,.055);color:rgba(244,246,248,.76);border-color:rgba(255,255,255,.13)}
+html[data-theme="light"] .btn.ghost{background:rgba(20,23,28,.055);color:var(--ink);border-color:var(--line)}
+.hero .btn.ghost{background:rgba(255,255,255,.055);color:rgba(244,246,248,.82);border-color:rgba(255,255,255,.14)}
+.btn.danger{color:#ff6b6b;border-color:rgba(255,107,107,.30);background:rgba(255,107,107,.08)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:active{opacity:.86}
+
+/* 设备条 */
+.device{padding:15px 17px 13px}
+.dev{display:flex;align-items:flex-start;gap:10px}
+.dev-l{min-width:0;flex:1}
+.dev-kicker{font-family:var(--mono);font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted2)}
+.dev-model{margin-top:4px;font-size:15.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dev-sub{margin-top:2px;font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dev-ver{
+  flex:none;max-width:146px;height:23px;padding:0 8px;border-radius:8px;background:var(--surface2);
+  border:1px solid var(--line);color:var(--muted);font-family:var(--mono);font-size:10px;
+  display:flex;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.device-wave{width:100%;height:34px;display:block;margin:9px 0 4px;opacity:.7}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);margin-top:3px;padding-top:11px}
+.tile{min-width:0;padding:0 4px;text-align:left}
+.tile:not(:first-child){border-left:1px solid var(--line);padding-left:12px}
+.tile i{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--muted2);margin-right:5px;vertical-align:1px}
+.tile i.ok{background:#45d483}
+.tile b{font-family:var(--mono);font-size:16px;font-weight:560;letter-spacing:-.02em;display:block;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile span{display:block;font-size:10px;color:var(--muted);margin-top:1px}
+
+/* ── 行 / 开关 ───────────────────────────── */
+.rows{margin-top:1px}
+.row{
+  display:flex;align-items:center;gap:11px;min-height:52px;padding:10px 0;
+  border-bottom:1px solid var(--line);cursor:pointer;
+}
+.row:last-child{border-bottom:0}
+.row:active{background:rgba(255,255,255,.035)}
+html[data-theme="light"] .row:active{background:rgba(20,23,28,.03)}
+.ico-b{
+  width:34px;height:34px;flex:none;border-radius:11px;display:grid;place-items:center;
+  background:var(--surface2);border:1px solid var(--line);color:var(--muted);
+}
+.ico-b svg{width:17px;height:17px}
+.row .m{flex:1;min-width:0;padding-right:10px}
+.row .n{font-size:12.5px;font-weight:600;line-height:1.35;letter-spacing:.005em}
+.row .d{font-size:10.8px;line-height:1.55;color:var(--muted);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.row .v{font-family:var(--mono);font-size:11.5px;color:var(--ink);max-width:96px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chev{width:13px;height:13px;flex:none;color:var(--muted2)}
+.sw{
+  width:42px;height:25px;flex:none;border-radius:20px;position:relative;cursor:pointer;
+  background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.14);transition:background .22s,border-color .22s;
+}
+html[data-theme="light"] .sw{background:rgba(20,23,28,.14);border-color:rgba(20,23,28,.10)}
+.sw::after{
+  content:"";position:absolute;left:2px;top:2px;width:19px;height:19px;border-radius:50%;
+  background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.28);transition:transform .22s cubic-bezier(.2,.8,.2,1)
+}
+/* 提高一级选择器：浅色主题下 .sw 底色规则会盖掉 .on，导致开关开着也像关着 */
+html[data-theme] .sw.on{background:var(--accent);border-color:transparent;box-shadow:0 0 18px rgba(var(--accent-rgb),.26)}
+.sw.on::after{transform:translateX(17px)}
+
+/* ── 芯片 / 数值 / 大卡 ──────────────────── */
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{
+  appearance:none;border:1px solid var(--line);background:var(--surface2);color:var(--ink);
+  border-radius:11px;height:32px;padding:0 12px;font-size:11.5px;font-weight:550;cursor:pointer;
+  transition:background .2s,border-color .2s,color .2s;
+}
+.chip.on{background:rgba(var(--accent-rgb),.16);border-color:rgba(var(--accent-rgb),.52);color:var(--accent);font-weight:650}
+.chip.rev{color:var(--muted);border-style:dashed}
+.chip:active{opacity:.8}
+.stat-big{display:flex;align-items:baseline;gap:8px;padding:2px 0 12px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.stat-big b{font-family:var(--mono);font-size:37px;font-weight:560;letter-spacing:-.05em;color:var(--accent)}
+.stat-big span{font-size:10.5px;color:var(--muted)}
+.stat-big .tag{margin-left:auto}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:8px;background:var(--surface2);border:1px solid var(--line);font-size:10px;color:var(--muted)}
+.tag.on{color:#45d483;border-color:rgba(69,212,131,.35);background:rgba(69,212,131,.10)}
+.tag.off{color:var(--muted)}
+
+.act-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.act{
+  appearance:none;border:1px solid var(--line);border-radius:15px;background:var(--surface2);
+  color:var(--ink);padding:13px 8px 11px;display:flex;flex-direction:column;align-items:flex-start;gap:3px;cursor:pointer;
+}
+.act i{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;background:rgba(var(--accent-rgb),.11);color:var(--accent);margin-bottom:3px}
+.act i svg{width:15px;height:15px}
+.act b{font-size:11.5px;font-weight:650}
+.act span{font-size:10.2px;color:var(--muted);line-height:1.35}
+
+/* 日志 / 作者 */
+.log{
+  max-height:132px;overflow:auto;padding:10px 11px;border-radius:12px;
+  background:rgba(0,0,0,.20);border:1px solid var(--line);
+  font-family:var(--mono);font-size:10.5px;line-height:1.6;color:var(--muted);white-space:pre-wrap;
+}
+html[data-theme="light"] .log{background:rgba(20,23,28,.045)}
+.log .empty{color:var(--muted2)}
+.author{display:flex;align-items:center;gap:11px}
+.avatar{width:42px;height:42px;border-radius:14px;overflow:hidden;flex:none;border:1px solid var(--line);background:var(--surface2)}
+.avatar img{width:100%;height:100%;object-fit:cover}
+.author .m{flex:1;min-width:0}
+.author .n{font-size:12.5px;font-weight:650}
+.author .d{font-size:10.5px;color:var(--muted);margin-top:2px}
+.link{height:28px;padding:0 10px;border-radius:9px;display:inline-flex;align-items:center;background:rgba(var(--accent-rgb),.12);border:1px solid rgba(var(--accent-rgb),.35);color:var(--accent);font-size:10.5px;text-decoration:none;white-space:nowrap}
+.foot{text-align:center;font-size:10.2px;line-height:1.7;color:var(--muted2);padding:6px 0 10px}
+.manual .h{font-size:11px;line-height:1.6;color:var(--muted);margin-bottom:8px}
+.manual .cmd{font-family:var(--mono);font-size:10.5px;color:var(--ink);background:rgba(0,0,0,.20);border:1px solid var(--line);border-radius:10px;padding:10px;word-break:break-all}
+html[data-theme="light"] .manual .cmd{background:rgba(20,23,28,.045)}
+.manual .log{margin-top:8px}
+
+/* ── 底部导航 ───────────────────────────── */
+.tabbar{
+  position:absolute;left:0;right:0;bottom:0;z-index:40;
+  height:calc(72px + env(safe-area-inset-bottom));
+  padding:8px 10px calc(8px + env(safe-area-inset-bottom));
+  display:flex;align-items:stretch;gap:4px;
+  background:linear-gradient(180deg,rgba(12,14,18,.64) 0%,rgba(9,10,13,.96) 42%,#08090b 100%);
+  border-top:1px solid var(--line);
+  backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);
+}
+html[data-theme="light"] .tabbar{background:linear-gradient(180deg,rgba(248,245,239,.76) 0%,rgba(246,242,235,.98) 42%,#f0ece4 100%)}
+.tabbar button{
+  appearance:none;border:0;background:transparent;color:var(--muted);flex:1;min-width:0;
+  border-radius:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  font-size:10.5px;font-weight:600;cursor:pointer;position:relative;transition:color .2s,background .2s;
+}
+.tabbar button svg{width:20px;height:20px;display:block}
+.tabbar button::before{content:attr(data-label);line-height:1.1;white-space:nowrap}
+.tabbar button.on{color:var(--accent);background:rgba(var(--accent-rgb),.10)}
+.tabbar button.on::after{content:"";position:absolute;top:3px;width:18px;height:2px;border-radius:2px;background:var(--accent)}
+.tabbar button:active{background:rgba(var(--accent-rgb),.15)}
+
+.dock{
+  position:absolute;left:14px;right:14px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:35;
+  display:flex;align-items:center;gap:10px;padding:9px 9px 9px 13px;border-radius:17px;
+  background:rgba(18,21,26,.92);border:1px solid rgba(255,255,255,.15);
+  box-shadow:0 12px 30px rgba(0,0,0,.45);backdrop-filter:blur(14px);
+  opacity:0;visibility:hidden;transform:translateY(8px);
+  transition:opacity .25s,transform .25s,visibility .25s;
+}
+html[data-theme="light"] .dock{background:rgba(255,253,249,.94);border-color:rgba(20,23,28,.12)}
+.dock.show{opacity:1;visibility:visible;transform:none}
+.dock-in{display:flex;align-items:center;gap:10px;width:100%}
+.dock .txt{flex:1;min-width:0;font-size:11px;color:var(--muted);line-height:1.4}
+.dock .txt b{color:var(--ink);font-weight:650}
+.dock .btn{height:38px;padding:0 14px;flex:none;font-size:11.5px}
+
+/* ── 弹层 ───────────────────────────────── */
+.mask{
+  position:absolute;inset:0;z-index:60;background:rgba(4,5,7,.58);
+  opacity:0;pointer-events:none;transition:opacity .28s;
+}
+.mask.show{opacity:1;pointer-events:auto}
+.sheet{
+  position:absolute;left:0;right:0;bottom:0;z-index:70;max-height:82%;overflow-y:auto;
+  padding:8px 18px calc(20px + env(safe-area-inset-bottom));
+  border-radius:28px 28px 0 0;border-top:1px solid rgba(255,255,255,.16);
+  background:linear-gradient(180deg,#191c22 0%,#101216 100%);
+  box-shadow:0 -24px 70px rgba(0,0,0,.55);
+  transform:translateY(104%);visibility:hidden;transition:transform .3s cubic-bezier(.2,.75,.2,1),visibility .3s;
+}
+html[data-theme="light"] .sheet{background:#ffffff;border-top-color:rgba(255,255,255,.9)}
+.sheet.show{transform:none;visibility:visible}
+.grab{width:38px;height:4px;border-radius:2px;background:var(--line-strong);margin:4px auto 15px}
+.sheet h3{margin:0 0 6px;font-size:20px;letter-spacing:-.03em;font-weight:700}
+.sh-sub{margin:0 0 8px;font-size:11.5px;line-height:1.65;color:var(--muted)}
+.opt{display:flex;align-items:center;gap:10px;min-height:55px;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.opt:last-child{border-bottom:0}
+.opt .m{flex:1;min-width:0}
+.opt .n{font-size:12.5px;font-weight:600}
+.opt .d{font-size:10.5px;color:var(--muted);margin-top:2px}
+.opt .tick{position:static;width:17px;height:17px;border-radius:50%;border:1px solid var(--line-strong);background:transparent;flex:none}
+.opt.on .tick{border-color:var(--accent);background:var(--accent);box-shadow:0 0 0 4px rgba(var(--accent-rgb),.12)}
+.opt.on .tick::after{content:"";display:block;width:9px;height:5px;margin:4px auto 0;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg)}
+.opt.on .n{color:var(--accent)}
+.sheet .manual{padding:12px 0 4px}
+.sheet input.cmd{width:100%;height:40px;color:var(--ink);outline:none}
+.diagout{margin:10px 0 0;padding:10px 12px;border-radius:12px;font:11px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all;max-height:38vh;overflow:auto;background:rgba(20,23,28,.05);color:var(--ink);border:1px solid var(--line)}
+html[data-theme="dark"] .diagout{background:rgba(255,255,255,.06)}
+.sheet .btn{width:calc(100% - 0px);margin-top:10px}
+.confirm{
+  position:absolute;left:26px;right:26px;top:50%;transform:translateY(-46%) scale(.97);z-index:80;
+  border-radius:22px;padding:20px;background:linear-gradient(160deg,#1d2128,#12151a);
+  border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 80px rgba(0,0,0,.6);
+  opacity:0;visibility:hidden;transition:opacity .2s,transform .2s,visibility .2s;
+}
+html[data-theme="light"] .confirm{background:#ffffff;border-color:rgba(20,23,28,.12)}
+.confirm.show{opacity:1;visibility:visible;transform:translateY(-50%) scale(1)}
+.confirm h4{margin:0 0 7px;font-size:18px;letter-spacing:-.02em}
+.confirm p{margin:0;font-size:11.5px;line-height:1.65;color:var(--muted)}
+.confirm .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+.confirm .row2 .btn{height:42px}
+.load{
+  position:absolute;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:13px;
+  background:rgba(5,6,8,.70);backdrop-filter:blur(10px);
+  opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s;
+}
+.load.show{opacity:1;visibility:visible}
+.load{cursor:pointer}
+.spin{width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.14);border-top-color:var(--accent);animation:spin .8s linear infinite}
+.load .t{font-size:11.5px;color:rgba(255,255,255,.82);text-align:center;padding:0 28px;line-height:1.6}
+.load .sub{font-size:10.5px;color:rgba(255,255,255,.5);margin-top:2px}
+html[data-theme="light"] .load{background:rgba(250,246,241,.72);backdrop-filter:blur(14px) saturate(1.1)}
+html[data-theme="light"] .spin{border-color:rgba(92,42,68,.20);border-top-color:var(--accent)}
+html[data-theme="light"] .load .t{color:#4a2f3d}
+html[data-theme="light"] .load .sub{color:#8a6f7c}
+.toast{
+  position:absolute;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));z-index:100;
+  transform:translate(-50%,8px);max-width:310px;padding:10px 14px;border-radius:12px;
+  background:rgba(24,27,33,.96);border:1px solid rgba(255,255,255,.16);color:#fff;
+  font-size:11.5px;line-height:1.5;text-align:center;box-shadow:0 12px 34px rgba(0,0,0,.4);
+  opacity:0;visibility:hidden;transition:opacity .22s,transform .22s,visibility .22s;pointer-events:none;
+}
+.toast.show{opacity:1;visibility:visible;transform:translate(-50%,0)}
+.toast.bad{border-color:rgba(255,107,107,.45);background:rgba(45,23,25,.96)}
+
+/* 更多页抽屉 */
+.page-list{display:flex;flex-direction:column;gap:7px;margin-top:4px}
+.pitem{
+  appearance:none;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface2);
+  color:var(--ink);border-radius:16px;padding:12px 13px;display:flex;align-items:center;gap:11px;cursor:pointer;
+}
+.pitem i{width:36px;height:36px;flex:none;border-radius:11px;background:rgba(var(--accent-rgb),.11);color:var(--accent);display:grid;place-items:center}
+.pitem i svg{width:18px;height:18px}
+.pitem .pm{flex:1;min-width:0}
+.pitem .pn{display:block;font-size:12.5px;font-weight:650}
+.pitem .pd{display:block;font-size:10.3px;color:var(--muted);margin-top:2px}
+.pitem .chev{width:13px;height:13px;color:var(--muted2)}
+.pitem.on{border-color:rgba(var(--accent-rgb),.5);background:rgba(var(--accent-rgb),.10)}
+
+/* 动效 */
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes floatA{0%,100%{opacity:.55;transform:translate3d(0,0,0)}50%{opacity:.85;transform:translate3d(0,-6px,0)}}
+.hero-wave{animation:floatA 9s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition-duration:.01ms!important}}
+
+/* 流畅模式：低端机 / 手动开启时彻底关掉半透明模糊与循环动效，
+   WebView 每帧不再做全屏 backdrop 重采样，滚动与切页明显跟手 */
+html.lite *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.lite .hero-wave{animation:none!important}
+html.lite #app::after{display:none!important}
+html.lite .sw, html.lite .btn{transition:none!important}
+/* 去掉模糊后顶栏/底栏的渐变尾部会把下方内容“透”出来，用更实的底色补上可读性 */
+/* 漫画皮下流畅模式：纸面白，深浅同色；渐变尾部仍保留淡出以免顶栏生硬 */
+html.lite .bar,html.lite[data-theme="light"] .bar,html.lite[data-theme="dark"] .bar{
+  background:linear-gradient(180deg,rgba(255,255,255,.99) 0%,rgba(255,255,255,.96) 72%,rgba(255,255,255,0) 100%)!important;
+}
+html.lite .tabbar,html.lite[data-theme="light"] .tabbar,html.lite[data-theme="dark"] .tabbar{
+  background:#ffffff!important;
+}
+/* 隐藏动画：WebUI 退到后台时不白耗 GPU */
+html.noanim .hero-wave{animation-play-state:paused!important}
+.page:not(.on) .hero-wave{animation:none!important}
+
+
+/* ══════════════════════════════════════════════════════════════
+   漫画 · 印刷分镜皮（v1.30.1）
+   壁纸与图标是用户资产：原样垫底，只在上面压一层白色纸面＋网点。
+   全部界面语言换成漫画：4px 墨线、零模糊硬阴影（套印偏移）、
+   信息装进气泡，标题全大写放宽字距，动效一律 ≤100ms。
+   ══════════════════════════════════════════════════════════════ */
+html[data-theme="light"], html[data-theme="dark"]{
+  --accent:#ff3333; --accent-rgb:255,51,51;
+  --bg:#ffffff;
+  --surface:#ffffff;
+  --surface-solid:#ffffff;
+  --surface2:#ffffff;
+  --ink:#1a1a1a;
+  --muted:#54462f;
+  --muted2:#6e5f46;
+  --line:#1a1a1a;
+  --line-strong:#1a1a1a;
+  --shadow:4px 4px 0 #1a1a1a;
+  --r:0px;
+  --blur:none;
+}
+/* 纸面：白底压在壁纸上，网点只铺 12%，壁纸纹路仍隐约可见 */
+body{background:#ffffff}
+body::before{display:none}
+#app{
+  background:
+    linear-gradient(rgba(255,255,255,.88),rgba(255,255,255,.92)),
+    url("bg-wallpaper.jpg") center top / cover no-repeat;
+  box-shadow:0 40px 120px rgba(0,0,0,.35);
+  border:4px solid #1a1a1a;
+}
+html[data-theme] #app::after{
+  opacity:.12;
+  background-image:radial-gradient(#1a1a1a 1px, transparent 1px);
+  background-size:6px 6px;
+  mask-image:none;
+  -webkit-mask-image:none;
+}
+@media (max-width:520px){#app{border:0}}
+
+/* 顶栏：白纸横幅 + 底部墨线 */
+html[data-theme] .bar{
+  background:rgba(255,255,255,.97);
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+  border-bottom:4px solid #1a1a1a;
+  box-shadow:0 4px 0 #1a1a1a;
+}
+.logo{border:3px solid #1a1a1a;border-radius:0;background:#fff;box-shadow:3px 3px 0 #1a1a1a}
+.brand h1{color:#1a1a1a;font-weight:900;letter-spacing:.02em}
+.meta{color:#54462f}
+.pill{background:#ffcc00;border:2px solid #1a1a1a;color:#1a1a1a;border-radius:0;box-shadow:2px 2px 0 #1a1a1a;font-weight:700}
+.live{color:#1a7a2e}
+.live i{background:#33cc33;box-shadow:none}
+.theme-btn{border:3px solid #1a1a1a;background:#fff;color:#1a1a1a;border-radius:0;box-shadow:3px 3px 0 #1a1a1a;transition:none}
+.theme-btn:active{background:#ffcc00;transform:translate(2px,2px);box-shadow:1px 1px 0 #1a1a1a}
+
+/* 卡片 = 分镜格：白纸、4px 墨线、套印阴影 */
+html[data-theme] .card{
+  background:#fff;
+  border:4px solid #1a1a1a;
+  border-radius:0;
+  box-shadow:4px 4px 0 #1a1a1a;
+}
+.card.flat{box-shadow:none}
+.kicker .k{font-weight:900;letter-spacing:.08em;text-transform:uppercase}
+.kicker .k::before{background:#ff3333;box-shadow:none;border-radius:0}
+.kicker .s{color:#54462f}
+.kicker .s button{color:#1a55d6;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+.phead{background:none!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.phead .num{color:#1a55d6;font-weight:800}
+.phead h2{font-size:30px;font-weight:900;letter-spacing:.01em;line-height:1.15;color:#1a1a1a}
+.phead p{color:#54462f}
+.pnote{color:#54462f}
+.pnote b{color:#1a1a1a}
+
+/* 通知 = 对话气泡（唯一允许圆角 + 尾巴） */
+.notice{
+  position:relative;
+  border:3px solid #1a1a1a;border-radius:18px;
+  background:#fff;color:#54462f;
+  box-shadow:4px 4px 0 #1a1a1a;padding:14px 14px 16px;
+}
+.notice::after{
+  content:"";position:absolute;left:26px;bottom:-12px;width:0;height:0;
+  border-left:10px solid transparent;border-right:10px solid transparent;
+  border-top:12px solid #1a1a1a;
+}
+.notice::before{
+  content:"";position:absolute;left:29px;bottom:-7px;width:0;height:0;z-index:1;
+  border-left:7px solid transparent;border-right:7px solid transparent;
+  border-top:9px solid #fff;
+}
+.notice svg{color:#1a1a1a}
+html[data-theme] .tempbar{
+  border:3px solid #1a1a1a;border-radius:0;background:#ffcc00;color:#1a1a1a;
+  box-shadow:4px 4px 0 #1a1a1a;
+}
+html[data-theme] .tempbar .tb-ic{background:#fff;border:2px solid #1a1a1a;color:#1a1a1a;border-radius:0}
+html[data-theme] .tempbar .tb-txt b{color:#1a1a1a}
+html[data-theme] .tempbar .tb-txt span{color:#4a3c22}
+html[data-theme] .tempbar button{border:2px solid #1a1a1a;background:#fff;color:#1a1a1a;border-radius:0;box-shadow:2px 2px 0 #1a1a1a;font-weight:800}
+.tempbar button:active{transform:translate(2px,2px);box-shadow:none}
+.tempbar button:disabled{opacity:.5}
+
+/* 首页主视觉：分镜主格 */
+html[data-theme] .hero{
+  color:#1a1a1a;
+  border:4px solid #1a1a1a;border-radius:0;
+  background:#fff;
+  box-shadow:6px 6px 0 #1a1a1a;
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+.hero-wave{opacity:.14;animation:none!important}
+.eyebrow{color:#54462f;font-weight:800}
+.eyebrow::before{background:#ff3333;box-shadow:none;border-radius:0}
+.hero-h{color:#1a1a1a;font-weight:900;letter-spacing:0}
+.hint{color:#54462f}
+.auto-tag{background:#ffcc00;border:2px solid #1a1a1a;color:#1a1a1a;border-radius:0;box-shadow:2px 2px 0 #1a1a1a;font-weight:800}
+
+/* 仪表环：墨线环，进度换漫画红 */
+.ring-bg{stroke:#1a1a1a;stroke-width:6}
+.ring-fg{stroke:#ff3333;stroke-width:6;filter:none}
+.ring-txt b{color:#1a1a1a;font-weight:900}
+.ring-txt span{color:#ff3333}
+.ring-txt em{color:#54462f}
+.st-grid{border-left:3px solid #1a1a1a}
+.st:nth-child(n+3){border-top:3px solid #1a1a1a}
+.st em{color:#54462f}
+.st b{color:#1a1a1a}
+
+/* 档位四格 */
+.mode{
+  border:3px solid #1a1a1a;border-radius:0;
+  background:#fff;color:#54462f;
+  box-shadow:3px 3px 0 #1a1a1a;
+  transition:none;
+}
+.mode.on{background:#ff3333;border-color:#1a1a1a;color:#fff;box-shadow:3px 3px 0 #1a1a1a}
+.mode.on .m-ico{color:#fff}
+.mode.on .tick{background:#ffcc00;box-shadow:none;border-radius:0}
+.mode:active{transform:translate(3px,3px);box-shadow:none}
+.mdesc{color:#54462f}
+.mdesc b{color:#1a1a1a}
+
+/* 按钮：墨线 + 套印，按下位移吃掉阴影 */
+.btn{
+  border:3px solid #1a1a1a;border-radius:0;background:#fff;color:#1a1a1a;
+  box-shadow:3px 3px 0 #1a1a1a;font-weight:800;letter-spacing:.03em;
+  transition:none;
+}
+.btn.primary{background:#ff3333;color:#fff;border-color:#1a1a1a;box-shadow:4px 4px 0 #1a1a1a}
+html[data-theme] .btn.ghost{background:#fff;color:#1a1a1a;border-color:#1a1a1a}
+.btn.danger{background:#fff;color:#c81e1e;border-color:#1a1a1a}
+.btn:disabled{opacity:.45}
+.btn:not(:disabled):active{transform:translate(3px,3px);box-shadow:none}
+
+/* 设备条 */
+.dev-kicker{color:#54462f}
+.dev-model{color:#1a1a1a;font-weight:800}
+.dev-sub{color:#54462f}
+.dev-ver{background:#fff;border:2px solid #1a1a1a;color:#1a1a1a;border-radius:0;box-shadow:2px 2px 0 #1a1a1a}
+.device-wave{opacity:.9}
+.device-wave path{stroke:#1a1a1a}
+.tiles{border-top:3px solid #1a1a1a}
+.tile:not(:first-child){border-left:3px solid #1a1a1a}
+.tile i{border-radius:0;background:#1a1a1a}
+.tile i.ok{background:#33cc33}
+.tile b{color:#1a1a1a}
+.tile span{color:#54462f}
+
+/* 行 / 开关 */
+.row{border-bottom:2px dashed rgba(26,26,26,.30)}
+html[data-theme] .row:active{background:rgba(26,26,26,.04)}
+.ico-b{background:#fff;border:2px solid #1a1a1a;color:#1a1a1a;border-radius:0;box-shadow:2px 2px 0 #1a1a1a}
+.row .n{color:#1a1a1a;font-weight:700}
+.row .d{color:#54462f}
+.row .v{color:#1a1a1a;font-weight:700}
+.chev{color:#1a1a1a}
+html[data-theme] .sw{
+  border:3px solid #1a1a1a;border-radius:0;background:#fff;
+  box-shadow:2px 2px 0 #1a1a1a;transition:none;
+}
+.sw::after{
+  border-radius:0;background:#1a1a1a;box-shadow:none;
+  width:16px;height:15px;transition:none;
+}
+html[data-theme] .sw.on{background:#ffcc00;border-color:#1a1a1a;box-shadow:2px 2px 0 #1a1a1a}
+.sw.on::after{transform:translateX(17px);background:#1a1a1a}
+
+/* 芯片 */
+.chip{
+  border:2px solid #1a1a1a;border-radius:0;background:#fff;color:#1a1a1a;
+  box-shadow:2px 2px 0 #1a1a1a;font-weight:700;transition:none;
+}
+.chip.on{background:#ff3333;border-color:#1a1a1a;color:#fff}
+.chip.rev{border-style:dashed;color:#54462f;box-shadow:none}
+.chip:active{transform:translate(2px,2px);box-shadow:none}
+.stat-big{border-bottom:3px solid #1a1a1a}
+.stat-big b{color:#ff3333;font-weight:900}
+.stat-big span{color:#54462f}
+.tag{background:#fff;border:2px solid #1a1a1a;color:#54462f;border-radius:0}
+.tag.on{color:#fff;background:#33cc33;border-color:#1a1a1a}
+.tag.off{color:#54462f}
+.act{
+  border:3px solid #1a1a1a;border-radius:0;background:#fff;
+  box-shadow:3px 3px 0 #1a1a1a;
+}
+.act i{background:#ffcc00;border:2px solid #1a1a1a;color:#1a1a1a;border-radius:0}
+.act b{color:#1a1a1a}
+.act span{color:#54462f}
+.act:active{transform:translate(3px,3px);box-shadow:none}
+
+/* 日志 / 作者 */
+html[data-theme] .log{background:repeating-linear-gradient(0deg,#fff,#fff 22px,#fdf9ec 22px,#fdf9ec 24px);border:2px solid #1a1a1a;border-radius:0;color:#3d3d3d}
+.log .empty{color:#8a7a5c}
+.author .n{color:#1a1a1a;font-weight:800}
+.author .d{color:#54462f}
+.avatar{border:3px solid #1a1a1a;border-radius:0;box-shadow:3px 3px 0 #1a1a1a;background:#fff}
+.link{background:#ffcc00;border:2px solid #1a1a1a;color:#1a1a1a;border-radius:0;box-shadow:2px 2px 0 #1a1a1a;font-weight:800}
+.foot{color:#7a6b50}
+.manual .h{color:#54462f}
+html[data-theme] .manual .cmd{background:#fff;border:2px solid #1a1a1a;border-radius:0;color:#1a1a1a;box-shadow:2px 2px 0 #1a1a1a}
+
+/* 底部导航：墨线横幅 */
+html[data-theme] .tabbar{
+  background:#fff;
+  border-top:4px solid #1a1a1a;
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+.tabbar button{color:#54462f;font-weight:800;border-radius:0;transition:none}
+.tabbar button.on{color:#1a1a1a;background:#ffcc00;border:2px solid #1a1a1a;box-shadow:2px 2px 0 #1a1a1a}
+.tabbar button.on::after{background:#ff3333;border-radius:0}
+.tabbar button:active{background:rgba(255,204,0,.5)}
+html[data-theme] .dock{
+  background:#fff;border:3px solid #1a1a1a;border-radius:0;
+  box-shadow:4px 4px 0 #1a1a1a;backdrop-filter:none;
+}
+.dock .txt{color:#54462f}
+.dock .txt b{color:#1a1a1a}
+
+/* 弹层 */
+.mask{background:rgba(26,26,26,.45)}
+html[data-theme] .sheet{
+  background:#fff;
+  border:4px solid #1a1a1a;border-bottom:0;border-radius:22px 22px 0 0;
+  box-shadow:0 -4px 0 #1a1a1a;
+}
+.grab{background:#1a1a1a;border-radius:0}
+.sheet h3{color:#1a1a1a;font-weight:900}
+.sh-sub{color:#54462f}
+.opt{border-bottom:2px dashed rgba(26,26,26,.30)}
+.opt .n{color:#1a1a1a;font-weight:700}
+.opt .d{color:#54462f}
+.opt .tick{border:2px solid #1a1a1a;border-radius:0;background:#fff}
+.opt.on .tick{border-color:#1a1a1a;background:#ff3333;box-shadow:none}
+.opt.on .tick::after{border-color:#fff}
+.opt.on .n{color:#c81e1e}
+.sheet input.cmd{color:#1a1a1a;border:2px solid #1a1a1a;border-radius:0;background:#fff}
+html[data-theme] .diagout{background:#fff;border:2px solid #1a1a1a;border-radius:0;color:#1a1a1a}
+html[data-theme] .confirm{
+  background:#fff;border:4px solid #1a1a1a;border-radius:0;
+  box-shadow:6px 6px 0 #1a1a1a;
+}
+.confirm h4{color:#1a1a1a;font-weight:900}
+.confirm p{color:#54462f}
+html[data-theme] .load{background:rgba(255,255,255,.92);backdrop-filter:none;-webkit-backdrop-filter:none}
+html[data-theme] .spin{border:3px solid #1a1a1a;border-top-color:#ff3333;border-radius:0;animation-duration:.9s}
+html[data-theme] .load .t{color:#1a1a1a;font-weight:800}
+html[data-theme] .load .sub{color:#54462f}
+.toast{
+  background:#1a1a1a;border:3px solid #1a1a1a;color:#ffcc00;
+  border-radius:0;box-shadow:4px 4px 0 rgba(26,26,26,.35);font-weight:700;
+}
+.toast.bad{background:#ff3333;color:#fff}
+
+/* 社区入口：分镜里的两格大按钮，必须显眼 */
+.social{background:#ffcc00;background-image:radial-gradient(rgba(26,26,26,.16) 1px,transparent 1px);background-size:6px 6px}
+.social-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:2px}
+.sbtn{
+  appearance:none;text-decoration:none;cursor:pointer;
+  border:4px solid #1a1a1a;border-radius:0;background:#fff;color:#1a1a1a;
+  box-shadow:5px 5px 0 #1a1a1a;padding:14px 12px 13px;
+  display:flex;flex-direction:column;align-items:center;gap:4px;
+  transition:none;
+}
+.sbtn .s-ic{width:44px;height:44px;display:grid;place-items:center;border:3px solid #1a1a1a;border-radius:0;margin-bottom:3px}
+.sbtn .s-ic svg{width:24px;height:24px}
+.sbtn .s-t{font-size:15px;font-weight:900;letter-spacing:.02em}
+.sbtn .s-n{font-family:var(--mono);font-size:11.5px;font-weight:700;background:#1a1a1a;color:#ffcc00;padding:2px 8px;margin-top:2px}
+.sbtn .s-d{font-size:10.2px;color:#54462f}
+.sbtn:not(:disabled):active{transform:translate(4px,4px);box-shadow:none}
+.sbtn.qq .s-ic{background:#ffcc00}
+.sbtn.gh .s-ic{background:#fff}
+.sbtn.gh:hover{background:#fff}
+@media (max-width:359px){.social-grid{grid-template-columns:1fr}}
+
+/* 更多页列表 */
+.pitem{
+  border:3px solid #1a1a1a;border-radius:0;background:#fff;
+  box-shadow:3px 3px 0 #1a1a1a;
+}
+.pitem i{background:#ffcc00;border:2px solid #1a1a1a;color:#1a1a1a;border-radius:0}
+.pitem .pn{color:#1a1a1a;font-weight:800}
+.pitem .pd{color:#54462f}
+.pitem .chev{color:#1a1a1a}
+.pitem.on{border-color:#1a1a1a;background:#ffcc00}
+
+/* 动效：漫画跳切一律 ≤100ms；浮动波纹动画关闭 */
+.hero-wave{animation:none!important}
+html.lite #app::after{opacity:.06}
+
+/* 深浅色同皮：深色仅把纸面换灰白，墨线不变 */
+html[data-theme="dark"] #app{
+  background:
+    linear-gradient(rgba(250,250,248,.90),rgba(245,243,238,.93)),
+    url("bg-wallpaper.jpg") center top / cover no-repeat;
+}
+html[data-theme="dark"] .bar{background:rgba(250,250,248,.98)}
+
+
+/* ── 兼容层（v1.26.0）：老 WebView 没有 backdrop-filter / dvh / inset 时的兜底 ── */
+.stage{top:0;right:0;bottom:0;left:0}
+@supports not ((backdrop-filter:blur(2px)) or (-webkit-backdrop-filter:blur(2px))){
+  .card,.bar,.tabbar,.sheet,.load,.toast,.dock,#app{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  .card{background:rgba(255,255,255,.94)}
+  html[data-theme="dark"] .card{background:rgba(23,26,31,.96)}
+}
+html.compat #app{box-shadow:none}
+html.compat .card,html.compat .bar,html.compat .tabbar{background:#ffffff}
+html[data-theme="dark"].compat .card,html[data-theme="dark"].compat .bar,html[data-theme="dark"].compat .tabbar{background:#fafaf8}
+html.compat .stage{background-image:none!important;background-color:#ffffff}
+html.nocss .card,html.nocss .bar{background:#fff!important;color:#16191e!important}
+</style>
+</head>
+<body>
+<noscript>
+  <div style="position:fixed;inset:0;z-index:9999;background:#ffffff;color:#16191e;padding:28px 20px;
+              font:14px/1.7 -apple-system,sans-serif">
+    <b style="font-size:16px">需要开启 JavaScript</b>
+    <p style="color:#666">当前 WebView 禁用了脚本，控制台无法读取模块状态。可在模块页改用同目录的 <b>lite.html</b>（只读诊断页）。</p>
+  </div>
+</noscript>
+<div id="bootFail" style="display:none;position:fixed;top:0;right:0;bottom:0;left:0;z-index:9999;
+     background:#ffffff;color:#16191e;padding:26px 20px;overflow:auto;
+     font:14px/1.75 -apple-system,BlinkMacSystemFont,'MiSans','PingFang SC',sans-serif">
+  <b style="font-size:17px">控制台没有正常渲染</b>
+  <p id="bootWhy" style="color:#6b727c;margin:10px 0 14px"></p>
+  <p style="margin:0 0 10px">先打开 <a href="lite.html" style="color:#1a55d6;font-weight:600">极简版控制台</a>：它能读状态、能重新应用档位、能开关更新屏蔽，也不依赖任何模糊与壁纸效果。</p>
+  <p style="color:#8b919b;font-size:12px;margin:0 0 6px">如果极简版也打不开，说明是 WebUI 没有加载到模块目录里的文件，请在模块页确认模块已启用后重装一次。</p>
+  <p id="bootUa" style="color:#a8aeb8;font-size:11px;word-break:break-all;margin:14px 0 0"></p>
+</div>
+<div class="stage"><div id="app">
+<header class="bar">
+  <div class="bar-in">
+    <div class="logo"><img src="icon-96.png" width="34" height="34" decoding="async" alt="澎湃OS 4 全能优化"></div>
+    <div class="brand">
+      <h1>澎湃OS 4 全能优化</h1>
+      <div class="meta">
+        <span id="verPill" class="pill">v1.30.1</span>
+        <span class="m-txt">网络 · 云控 · 更新</span>
+        <span class="live" id="liveChip"><i></i>运行中</span>
+      </div>
+    </div>
+    <button class="theme-btn" id="themeBtn" aria-label="切换深浅色">
+      <svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13.6A8.2 8.2 0 0 1 10.4 4a8.2 8.2 0 1 0 9.6 9.6z"/></svg>
+      <svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" style="display:none"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="appscroll" id="appScroll">
+<div class="wrap page on" id="pageHome">
+
+  <div id="notice" class="notice" style="display:none">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
+    <span>当前为只读预览：请在 KernelSU / KernelSU-Next / APatch 模块页打开本界面，才能切换档位与写入参数。</span>
+  </div>
+
+  <div id="tempBar" class="tempbar" style="display:none">
+    <span class="tb-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><path d="M5 17.5h14"/></svg></span>
+    <div class="tb-txt">
+      <b id="tempTitle">临时 Root 会话</b>
+      <span id="tempMsg">重启后自动失效；重新提权后点“重新应用”。</span>
+    </div>
+    <button id="tempApply" type="button">重新应用</button>
+  </div>
+
+  <!-- 档位 · 主视觉 -->
+  <div class="hero card" data-visual>
+    <svg class="hero-wave" viewBox="0 0 300 190" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="wg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="rgba(255,255,255,.36)"/>
+          <stop offset=".55" stop-color="rgba(255,255,255,.12)"/>
+          <stop offset="1" stop-color="rgba(255,255,255,0)"/>
+        </linearGradient>
+      </defs>
+      <path d="M-10 120C24 96 36 132 68 112S108 74 142 88s44 46 76 28 34-48 62-44 26 30 44 22" stroke="url(#wg)" stroke-width="1.4"/>
+      <path d="M-10 142C26 118 40 154 74 132s40-26 72-12 46 34 78 18 36-38 62-34 26 26 44 18" stroke="rgba(255,255,255,.16)" stroke-width="1"/>
+      <path d="M-10 98C26 78 34 110 64 92s44-20 78-6 48 28 78 12 30-30 58-26 28 22 48 16" stroke="rgba(255,255,255,.09)" stroke-width="1"/>
+      <circle cx="238" cy="58" r="42" stroke="rgba(255,255,255,.10)" stroke-width="1"/>
+      <circle cx="238" cy="58" r="26" stroke="rgba(255,255,255,.13)" stroke-width="1"/>
+    </svg>
+
+    <div class="hero-head">
+      <div>
+        <div class="eyebrow">Profile / 性能中枢</div>
+        <div class="hero-h">选择你的<br>性能姿态</div>
+      </div>
+      <div class="hero-state">
+        <span class="hint" id="modeHint">切换后即时生效</span>
+        <span class="auto-tag" id="autoTag" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5 5 13.5h5l-1.5 8L16 10.5h-5z"/></svg>
+          自动
+        </span>
+      </div>
+    </div>
+
+    <div class="gauge-row">
+      <div class="ring-wrap">
+        <svg viewBox="0 0 86 86" aria-label="调度强度">
+          <circle class="ring-bg" cx="43" cy="43" r="36"></circle>
+          <circle class="ring-fg" id="ringFg" cx="43" cy="43" r="36"></circle>
+        </svg>
+        <div class="ring-txt"><div class="ring-num"><b id="ringPct">62</b><span>%</span></div><em>调度强度</em></div>
+      </div>
+      <div class="st-grid">
+        <div class="st"><em>收发缓冲</em><b id="sBuf">—</b></div>
+        <div class="st"><em>TFO 快速打开</em><b id="sTfo">—</b></div>
+        <div class="st"><em>私有 DNS</em><b id="sDns">—</b></div>
+        <div class="st"><em>参数复核</em><b id="sWatch">—</b></div>
+      </div>
+    </div>
+
+    <div class="modes" id="seg">
+      <button class="mode" data-mode="balanced">
+        <div class="m-top">
+          <span class="m-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4.6 16.4a7.6 7.6 0 1 1 14.8 0M12 16.4 15.2 10.6"/></svg></span>
+          <span class="m-n">均衡</span>
+          <span class="tick"></span>
+        </div>
+        <div class="m-d">日常首选</div>
+      </button>
+      <button class="mode" data-mode="powersave">
+        <div class="m-top">
+          <span class="m-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="7.6" y="4.5" width="8.8" height="15" rx="2"/><path d="M10.8 8.2h2.4M12 10.6v3.2"/></svg></span>
+          <span class="m-n">省电</span>
+          <span class="tick"></span>
+        </div>
+        <div class="m-d">续航优先</div>
+      </button>
+      <button class="mode" data-mode="performance">
+        <div class="m-top">
+          <span class="m-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 17.8 17.8 6.2M10.4 6.2h7.6v7.6"/></svg></span>
+          <span class="m-n">性能</span>
+          <span class="tick"></span>
+        </div>
+        <div class="m-d">高负载</div>
+      </button>
+      <button class="mode" data-mode="gaming">
+        <div class="m-top">
+          <span class="m-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9.5h10a3.6 3.6 0 0 1 0 7.2H7a3.6 3.6 0 0 1 0-7.2zM9.4 11.4v3.4M7.7 13.1h3.4M15.6 12.4h.01M17.2 14.2h.01"/></svg></span>
+          <span class="m-n">竞技</span>
+          <span class="tick"></span>
+        </div>
+        <div class="m-d">低延迟</div>
+      </button>
+    </div>
+
+    <div class="mdesc" id="modeDesc">—</div>
+
+    <div class="acts">
+      <button class="btn primary" id="applyBtn">应用档位</button>
+      <button class="btn ghost" id="resetBtn">全部还原</button>
+    </div>
+  </div>
+
+  <!-- 开关 -->
+  <div class="card">
+    <div class="kicker">
+      <div class="k">功能开关</div>
+      <div class="s">点击即时切换</div>
+    </div>
+    <div class="rows">
+      <div class="row" id="rowSaver">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 12a8 8 0 0 1 16 0"/><path d="M8 16h8M11 19h2M12 4v3"/></svg></span>
+        <div class="m"><div class="n">流量节省</div><div class="d">限制后台蜂窝数据，弱信号场景更省流量</div></div>
+        <span class="sw" id="swSaver" role="switch" aria-label="流量节省"></span>
+      </div>
+      <div class="row" id="rowUpdate">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/></svg></span>
+        <div class="m"><div class="n">屏蔽系统更新</div><div class="d">移除更新客户端并拦截其出网，不改系统分区、不冻结进程</div></div>
+        <span class="sw" id="swUpdate" role="switch" aria-label="屏蔽系统更新"></span>
+      </div>
+      <div class="row" id="rowSpoof">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M17.5 14.5 20 17l-2.5 2.5"/></svg></span>
+        <div class="m"><div class="n">版本号伪装</div><div class="d">开机早期把增量号加后缀，双保险；临时 Root 下自动跳过</div></div>
+        <span class="sw" id="swSpoof" role="switch" aria-label="版本号伪装"></span>
+      </div>
+      <div class="row" id="rowJoyose">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3 4.5 6.6v5.4c0 4 3.1 7 7.5 7.5 4.4-.5 7.5-3.5 7.5-7.5V6.6z"/><path d="m9.2 12 2 2 3.8-3.8"/></svg></span>
+        <div class="m"><div class="n">云控定制</div><div class="d" id="joyDesc">按机型写入本地云控策略，冻结云端覆盖</div></div>
+        <span class="sw" id="swJoyose" role="switch" aria-label="云控定制"></span>
+      </div>
+      <div class="row" id="rowWatch">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></span>
+        <div class="m"><div class="n">参数复核</div><div class="d">低频复核内核参数，被系统改回时自动重写</div></div>
+        <span class="sw" id="swWatch" role="switch" aria-label="参数复核"></span>
+      </div>
+      <div class="row" id="rowGameFps">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="13" height="10" rx="2.2"/><path d="M15.5 10.5 21 7.5v9l-5.5-3"/><path d="M6.5 12h3M8 10.5v3"/></svg></span>
+        <div class="m"><div class="n">游戏帧率全开</div><div class="d" id="gameDesc">进游戏拉满刷新与调度，退出自动还原</div></div>
+        <span class="sw" id="swGameFps" role="switch" aria-label="游戏帧率全开"></span>
+      </div>
+      <div class="row" id="rowGamePower">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5 5 13.5h5l-1.5 8L16 10.5h-5z"/></svg></span>
+        <div class="m"><div class="n">游戏中满血</div><div class="d">放开 CPU/GPU 频率上限，覆盖均衡 85% 的日常封印</div></div>
+        <span class="sw" id="swGamePower" role="switch" aria-label="游戏中满血"></span>
+      </div>
+      <div class="row" id="rowVideo">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 8v8l-5-2.5"/></svg></span>
+        <div class="m"><div class="n">视频应用优化</div><div class="d">前台抖音/B站/YouTube 等按面板峰值放开，影视剧平台可选 60Hz 省电</div></div>
+        <span class="sw" id="swVideo" role="switch" aria-label="视频应用优化"></span>
+      </div>
+      <div class="row" id="rowVHz">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v3M12 18v3M4.2 7.2l2.1 2.1M17.7 14.7l2.1 2.1M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4.2"/></svg></span>
+        <div class="m"><div class="n">视频刷新率上限</div><div class="d">默认跟随峰值，影视剧省电时 60Hz</div></div>
+        <div class="v" id="vHzVal">—</div>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg>
+      </div>
+      <div class="row" id="rowLongSave">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h7v13H4z"/><path d="M11 8.5h9v10h-9z"/><path d="M13.5 12.5h4"/></svg></span>
+        <div class="m"><div class="n">长视频省电</div><div class="d">爱奇艺/优酷/腾讯等影视剧降到 60Hz，减少无效刷新</div></div>
+        <span class="sw" id="swLongSave" role="switch" aria-label="长视频省电"></span>
+      </div>
+      <div class="row" id="rowKillBg">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 5h16M6 5v6a6 6 0 0 0 12 0V5"/><path d="M12 17v4"/></svg></span>
+        <div class="m"><div class="n">视频时压制后台</div><div class="d">进入视频模式时清理一次后台进程，给解码让路</div></div>
+        <span class="sw" id="swKillBg" role="switch" aria-label="视频时压制后台"></span>
+      </div>
+      <div class="row" id="rowPush">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6"/><path d="M10.5 20a2 2 0 0 0 3 0"/></svg></span>
+        <div class="m"><div class="n">推送/后台保活</div><div class="d">Millet 无限制名单 + Greezer 双保险，微信/QQ/GMS 不被冻结</div></div>
+        <span class="sw" id="swPush" role="switch" aria-label="推送与后台保活"></span>
+      </div>
+      <div class="row" id="rowTelemetry">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></span>
+        <div class="m"><div class="n">精简广告与统计</div><div class="d">冻结 MSA 广告与统计组件，可随时恢复</div></div>
+        <span class="sw" id="swTelemetry" role="switch" aria-label="精简广告与统计"></span>
+      </div>
+      <div class="row" id="rowUperf">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6.5L14 18l2.5-6H21"/></svg></span>
+        <div class="m"><div class="n">Uperf 动态调度</div><div class="d" id="uperfDesc">场景感知动态调度 CPU/GPU，开启时档位静态限频自动让路</div></div>
+        <span class="sw" id="swUperf" role="switch" aria-label="Uperf 动态调度"></span>
+      </div>
+      <div class="row" id="rowAsoul">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M4.5 7.5 6.5 9.5M17.5 14.5l2 2M3 12h3M18 12h3M4.5 16.5l2-2M17.5 9.5l2-2"/></svg></span>
+        <div class="m"><div class="n">线程优化（A-SOUL）</div><div class="d" id="asoulDesc">按核心亲和度重新分配线程，重载游戏与大核调度更稳</div></div>
+        <span class="sw" id="swAsoul" role="switch" aria-label="线程优化"></span>
+      </div>
+      <div class="row" id="rowGameenhance">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5 5 13.5h5l-1.5 8L16 10.5h-5z"/></svg></span>
+        <div class="m"><div class="n">游戏增强</div><div class="d">插帧/超分/低延迟音频与触觉等游戏向属性增强</div></div>
+        <span class="sw" id="swGameenhance" role="switch" aria-label="游戏增强"></span>
+      </div>
+      <div class="row" id="rowThermal">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13.7V5.5a2 2 0 0 1 4 0v8.2a4.2 4.2 0 1 1-4 0z"/><path d="M12 17.5h.01"/></svg></span>
+        <div class="m"><div class="n">温控解锁</div><div class="d">放宽温控阈值并停用温控服务，帧率更稳；发热耗电明显上升，慎用</div></div>
+        <span class="sw" id="swThermal" role="switch" aria-label="温控解锁"></span>
+      </div>
+      <div class="row" id="rowAutoswitch">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5 5 13.5h5l-1.5 8L16 10.5h-5z"/></svg></span>
+        <div class="m"><div class="n">自动切档</div><div class="d">按时段/电量/前台应用自动切换档位，手动切档时自动让路</div></div>
+        <span class="sw" id="swAutoswitch" role="switch" aria-label="自动切档"></span>
+      </div>
+      <div class="row" id="rowUpdatecheck">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+        <div class="m"><div class="n">自更新检查</div><div class="d">每天检查 GitHub 新版本，仅提示不自动下载</div></div>
+        <span class="sw" id="swUpdatecheck" role="switch" aria-label="自更新检查"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设备 -->
+  <div class="card device">
+    <div class="dev">
+      <div class="dev-l">
+        <div class="dev-kicker">Current Device</div>
+        <div class="dev-model" id="devModel">正在读取设备…</div>
+        <div class="dev-sub" id="devSub">—</div>
+      </div>
+      <div class="dev-ver" id="devKernel">—</div>
+    </div>
+    <svg class="device-wave" viewBox="0 0 330 34" fill="none" aria-hidden="true" preserveAspectRatio="none">
+      <path d="M0 22C18 22 22 8 38 8s18 18 34 18 18-14 34-14 16 10 30 10 16-6 30-6 14 9 28 9 16-12 30-12 16 8 30 8 18-4 32-4 20 1 34 1" stroke="rgba(255,255,255,.28)" stroke-width="1"/>
+      <path d="M0 26C18 26 22 14 38 14s18 14 34 14 18-10 34-10 16 8 30 8 16-5 30-5 14 7 28 7 16-9 30-9 16 6 30 6 18-3 32-3 20 1 34 1" stroke="rgba(255,255,255,.10)" stroke-width="1"/>
+    </svg>
+    <div class="tiles">
+      <div class="tile"><i id="dotCC"></i><b id="tCC">—</b><span>拥塞控制</span></div>
+      <div class="tile"><i id="dotQD"></i><b id="tQD">—</b><span>队列调度</span></div>
+      <div class="tile"><i id="dotDNS"></i><b id="tDNS">—</b><span>加密 DNS</span></div>
+    </div>
+  </div>
+
+  <!-- 安全查杀 -->
+  <div class="card">
+    <div class="kicker">
+      <div class="k">安全查杀</div>
+      <div class="s"><button id="avScanBtn">立即扫描</button></div>
+    </div>
+    <div class="rows">
+      <div class="row" id="rowAv">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3 4.5 6.6v5.4c0 4 3.1 7 7.5 7.5 4.4-.5 7.5-3.5 7.5-7.5V6.6z"/><path d="M12 8v4M12 15.5h.01"/></svg></span>
+        <div class="m"><div class="n">自动查杀</div><div class="d">开机扫描 + 定时复扫，高危进程直接强制停止并通知</div></div>
+        <span class="sw" id="swAv" role="switch" aria-label="自动查杀"></span>
+      </div>
+      <div class="row" id="rowAvLast">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></span>
+        <div class="m"><div class="n">最近扫描</div><div class="d" id="avDesc">尚未扫描</div></div>
+        <div class="v" id="avVal">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 电池养护 -->
+  <div class="card">
+    <div class="kicker">
+      <div class="k">电池养护</div>
+      <div class="s">真实容量 · 减缓老化</div>
+    </div>
+    <div class="rows">
+      <div class="row" id="rowBatHealth">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="7" width="16" height="10" rx="2.5"/><path d="M21 10v4M7 14.5h4"/></svg></span>
+        <div class="m"><div class="n">电池健康</div><div class="d" id="batDesc">读取中…</div></div>
+        <div class="v" id="batVal">—</div>
+      </div>
+      <div class="row" id="rowUnlock">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M7 11V8a5 5 0 0 1 9.6-1.9"/><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M12 15v2"/></svg></span>
+        <div class="m"><div class="n">电池解锁</div><div class="d" id="unlockDesc">屏蔽 BAA 老化服务，恢复出厂电压/容量窗口</div></div>
+        <span class="sw" id="swUnlock" role="switch" aria-label="电池解锁"></span>
+      </div>
+      <div class="row" id="rowCharge">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3 6 13h4l-1 8 7-11h-4l1-7z"/></svg></span>
+        <div class="m"><div class="n">充电上限</div><div class="d">到点停充，减少满电高压停留</div></div>
+        <div class="v" id="chargeVal">—</div>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- 网络设置 -->
+  <div class="card">
+    <div class="kicker">
+      <div class="k">网络偏好</div>
+      <div class="s">点击选择</div>
+    </div>
+    <div class="rows">
+      <div class="row" id="rowDns">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.8 3.2 2.8 13.8 0 17M12 3.5c-2.8 3.2-2.8 13.8 0 17"/></svg></span>
+        <div class="m"><div class="n">加密 DNS</div><div class="d">走系统私有 DNS 通道，不通时自动回退</div></div>
+        <div class="v" id="dnsVal">—</div>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg>
+      </div>
+      <div class="row" id="rowWifi">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 9c5-4 13-4 18 0M6.5 12.6c3.4-2.6 7.6-2.6 11 0M10 16c1.3-1 2.7-1 4 0"/><circle cx="12" cy="19.4" r="1.1"/></svg></span>
+        <div class="m"><div class="n">WiFi 省电</div><div class="d">开启省电，关闭降低无线唤醒延迟</div></div>
+        <div class="v" id="wifiVal">—</div>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg>
+      </div>
+      <div class="row" id="rowSaverList">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16M4 12h10M4 17.5h7"/><circle cx="18" cy="12" r="2.2"/><circle cx="15.5" cy="17.5" r="2.2"/></svg></span>
+        <div class="m"><div class="n">流量节省白名单</div><div class="d">名单内应用后台仍可联网（消息/支付/办公）</div></div>
+        <div class="v" id="saverVal">—</div>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg>
+      </div>
+      <div class="row" id="rowCell">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 18V9M9.3 18V6M14.7 18v-5M20 18V4"/></svg></span>
+        <div class="m"><div class="n">今日蜂窝流量</div><div class="d">收发合计，5 分钟采样一次</div></div>
+        <div class="v" id="cellVal">—</div>
+      </div>
+      <div class="row" id="rowIo">
+        <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="18" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg></span>
+        <div class="m"><div class="n">机型适配</div><div class="d" id="ioDesc">按机型代号自动匹配</div></div>
+        <div class="v" id="ioVal">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 命令行备选 -->
+  <div class="card" id="manualCard" style="display:none">
+    <div class="kicker">
+      <div class="k">命令行备选</div>
+      <div class="s">需 root</div>
+    </div>
+    <div class="manual">
+      <div class="h">界面无法直接执行时，把下面这行复制到终端跑一次，效果和点按钮一致。</div>
+      <div class="cmd" id="mCmd"></div>
+      <div class="log" id="mOut" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- 日志 -->
+  <div class="card">
+    <div class="kicker">
+      <div class="k">运行日志</div>
+      <div class="s"><button id="logBtn">刷新</button></div>
+    </div>
+    <div class="log" id="logBox"><span class="empty">读取中…</span></div>
+  </div>
+
+  <!-- 作者 -->
+  <div class="card">
+    <div class="author">
+      <div class="avatar"><img src="icon-96.png" width="44" height="44" decoding="async" alt="KzuAU"></div>
+      <div class="m">
+        <div class="n">KzuAU（鱿鱼炖墨汁）</div>
+        <div class="d">模块作者 · 酷安 @KzuAU</div>
+      </div>
+      <a class="link" href="https://www.coolapk.com/u/45405128" target="_blank" rel="noopener">酷安主页</a>
+    </div>
+  </div>
+
+  <!-- 社区与主页：入口要显眼，按漫画「冲击字」一格处理 -->
+  <div class="card social">
+    <div class="kicker">
+      <div class="k">社区 · 加入我们</div>
+      <div class="s">反馈问题 · 交流调参</div>
+    </div>
+    <div class="social-grid">
+      <button class="sbtn qq" id="btnQq" type="button">
+        <span class="s-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c2.7 0 4.6 1.9 4.6 4.4 0 .9.3 1.5.9 2.2.5.6.8 1.3.8 2 0 .6-.3 1-.7 1.2-.3.2-.4.4-.4.8 0 1.6-1.6 2.9-3.3 3.2 0 .5.4 1 1.1 1.4.9.5 1.5 1.1 1.5 1.8h-9c0-.7.6-1.3 1.5-1.8.7-.4 1.1-.9 1.1-1.4-1.7-.3-3.3-1.6-3.3-3.2 0-.4-.1-.6-.4-.8-.4-.2-.7-.6-.7-1.2 0-.7.3-1.4.8-2 .6-.7.9-1.3.9-2.2 0-2.5 1.9-4.4 4.6-4.4z"/></svg></span>
+        <span class="s-t">加入 QQ 群</span>
+        <span class="s-n">1054931641</span>
+        <span class="s-d">点击复制群号并拉起 QQ</span>
+      </button>
+      <a class="sbtn gh" id="btnGh" href="https://kzuau.github.io/" target="_blank" rel="noopener">
+        <span class="s-ic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.58 9.58 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg></span>
+        <span class="s-t">作者 GitHub</span>
+        <span class="s-n">kzuau.github.io</span>
+        <span class="s-d">主页 · 项目与更新日志</span>
+      </a>
+    </div>
+  </div>
+
+  <div class="foot">
+    澎湃OS 4 全能优化 · 网络协议栈 / 云控定制 / 更新屏蔽<br>
+    不修改系统分区，重启即回到系统默认
+  </div>
+</div>
+
+<!-- ================= 调度页 ================= -->
+<div class="wrap page" id="pageSched">
+  <div class="phead">
+    <h2>调度引擎</h2>
+    <p>开机时自动枚举本机的频率组与 GPU 节点，不再依赖机型清单。换一台机器，这一页也能读到真实硬件。</p>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">频率组</div><span class="s" id="schedPol">识别中…</span></div>
+    <div class="rows" id="schedRows">
+      <div class="row"><div class="m"><div class="n">正在读取</div><div class="d">从 /sys/devices/system/cpu 枚举</div></div><div class="v">—</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">GPU 节点</div><span class="s" id="schedGpuTag">—</span></div>
+    <div class="rows">
+      <div class="row"><div class="m"><div class="n">节点名</div><div class="d">按 devfreq 命名自动匹配</div></div><div class="v" id="schedGpuName">—</div></div>
+      <div class="row"><div class="m"><div class="n">当前 / 硬件上限</div><div class="d">实时读取 cur_freq 与 max_freq</div></div><div class="v" id="schedGpuFreq">—</div></div>
+      <div class="row"><div class="m"><div class="n">SoC</div><div class="d">ro.soc.model 优先</div></div><div class="v" id="schedSoc">—</div></div>
+      <div class="row"><div class="m"><div class="n">温控传感器</div><div class="d">已过滤电池、充电、USB 等无关区域</div></div><div class="v" id="schedZones">—</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">统一限频</div><span class="s">与首页档位共用策略</span></div>
+    <p class="pnote">限频按档位百分比计算，对每个频率组分别取硬件上限的百分比，不会把核锁死。<br>改动立即生效，重启自动还原。</p>
+    <div class="chips" id="schedPreset">
+      <button class="chip" data-profile="powersave">省电 65%</button>
+      <button class="chip" data-profile="balanced">均衡 85%</button>
+      <button class="chip" data-profile="gaming">竞技 全核锁频</button>
+      <button class="chip" data-profile="performance">性能 100%</button>
+      <button class="chip rev" data-act="schedreset">还原频率改动</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 温控页 ================= -->
+<div class="wrap page" id="pageThermal">
+  <div class="phead">
+    <h2>温度墙</h2>
+    <p>温度不是靠猜：取机身所有温控区里最高的那个值，超过阈值就把 CPU 上限压下来，回到阈值以下 4℃ 再松开。</p>
+  </div>
+
+  <div class="card">
+    <div class="stat-big"><b id="tgTemp">—</b><span>℃ 机身最高</span><span class="tag off" id="tgState">—</span></div>
+    <div class="rows">
+      <div class="row"><div class="m"><div class="n">温度来源</div><div class="d">最高温所在区域</div></div><div class="v" id="tgZone">—</div></div>
+      <div class="row"><div class="m"><div class="n">触发阈值</div><div class="d">低于 36℃ 或高于 50℃ 不可设</div></div><div class="v" id="tgLimit">—</div></div>
+      <div class="row"><div class="m"><div class="n">压频比例</div><div class="d">触发时 CPU 上限压到档位的这个比例</div></div><div class="v" id="tgRatio">—</div></div>
+      <div class="row"><div class="m"><div class="n">最近触发</div><div class="d">触发时间与当时温度</div></div><div class="v" id="tgLast">—</div></div>
+      <div class="row"><div class="m"><div class="n">已接管传感器</div><div class="d">参与判定的温控区数量</div></div><div class="v" id="tgZones">—</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">阈值</div><span class="s">关闭即完全不动频率</span></div>
+    <div class="chips" id="tgChips">
+      <button class="chip" data-tg="off">关闭</button>
+      <button class="chip" data-tg="38">38℃</button>
+      <button class="chip" data-tg="40">40℃</button>
+      <button class="chip" data-tg="42">42℃</button>
+      <button class="chip" data-tg="45">45℃</button>
+      <button class="chip" data-tg="48">48℃</button>
+    </div>
+    <p class="pnote">温度墙只压 CPU 频率上限，不关闭系统温控服务，也不改充电策略。与「温控解锁」同时开启时，压频仍会生效，两者取更保守的一方。</p>
+  </div>
+</div>
+
+<!-- ================= 显示页 ================= -->
+<div class="wrap page" id="pageDisplay">
+  <div class="phead">
+    <h2>显示与触感</h2>
+    <p>刷新率、动画、密度、字体四项独立保存，重启后由系统恢复默认，随时可以单点还原。游戏与竞技档会额外走底层锁帧，压住应用自己的 90fps 投票。</p>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">刷新率上限</div><span class="s" id="dmMaxCur">—</span></div>
+    <div class="chips" id="dmMaxChips">
+      <button class="chip" data-dmrate="max" data-val="auto">系统默认</button>
+      <button class="chip" data-dmrate="max" data-val="60">60Hz</button>
+      <button class="chip" data-dmrate="max" data-val="90">90Hz</button>
+      <button class="chip" data-dmrate="max" data-val="120">120Hz</button>
+      <button class="chip" data-dmrate="max" data-val="144">144Hz</button>
+      <button class="chip" data-dmrate="max" data-val="165">165Hz</button>
+      <button class="chip" data-dmrate="max" data-val="185">185Hz</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">刷新率下限</div><span class="s" id="dmMinCur">—</span></div>
+    <div class="chips" id="dmMinChips">
+      <button class="chip" data-dmrate="min" data-val="auto">系统默认</button>
+      <button class="chip" data-dmrate="min" data-val="60">60Hz</button>
+      <button class="chip" data-dmrate="min" data-val="90">90Hz</button>
+      <button class="chip" data-dmrate="min" data-val="120">120Hz</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">智能刷新</div><span class="s" id="dmSfCur">—</span></div>
+    <div class="chips" id="dmSfChips">
+      <button class="chip" data-dmsf="auto">自动 推荐</button>
+      <button class="chip" data-dmsf="on">始终开启</button>
+      <button class="chip" data-dmsf="off">关闭（常亮上限）</button>
+    </div>
+    <p class="pnote">自动：日常档让面板按画面在上下限之间升降，看静态内容不常亮高刷；关闭后恒定在上限，更顺但明显更耗电。</p>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">动画速度</div><span class="s" id="dmAnimCur">—</span></div>
+    <div class="chips" id="dmAnimChips">
+      <button class="chip" data-dmanim="0.5">0.5× 更快</button>
+      <button class="chip" data-dmanim="1">1× 默认</button>
+      <button class="chip" data-dmanim="1.5">1.5×</button>
+      <button class="chip" data-dmanim="2">2× 更慢</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">屏幕密度</div><span class="s" id="dmDpiCur">—</span></div>
+    <div class="chips" id="dmDpiChips">
+      <button class="chip" data-dmdpi="default">系统默认</button>
+      <button class="chip" data-dmdpi="420">420</button>
+      <button class="chip" data-dmdpi="460">460</button>
+      <button class="chip" data-dmdpi="500">500</button>
+      <button class="chip" data-dmdpi="540">540</button>
+    </div>
+    <p class="pnote">密度越高，界面元素越小、同屏信息越多；数值超出屏幕能力时系统会自行夹取。</p>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">字体缩放</div><span class="s" id="dmFontCur">—</span></div>
+    <div class="chips" id="dmFontChips">
+      <button class="chip" data-dmfont="small">小 85%</button>
+      <button class="chip" data-dmfont="standard">标准 100%</button>
+      <button class="chip" data-dmfont="large">大 115%</button>
+    </div>
+    <div class="chips"><button class="chip rev" data-act="dmreset">以上全部恢复默认</button></div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">流畅模式</div><span class="s" id="liteState">—</span></div>
+    <div class="rows">
+      <div class="row"><div class="m"><div class="n">关闭半透明模糊</div><div class="d">控制台不再逐帧对壁纸做高斯采样，老机或滚动掉帧时打开</div></div>
+        <button class="sw" id="liteSw" role="switch" aria-checked="false"><span></span></button></div>
+    </div>
+    <p class="pnote">低核心数设备会自动开启；也可在本页手动切回玻璃质感。</p>
+  </div>
+</div>
+
+
+<!-- ================= 动态刷新页 ================= -->
+<div class="wrap page" id="pageDynrefresh">
+  <div class="phead">
+    <h2>动态刷新率</h2>
+    <p>触摸时升到面板最高，松手静止 N 秒后降到下限。触摸节点与刷新率档位全部自动探测，找不到触摸设备会直接标不支持，不会把屏幕卡在最低档。</p>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">开关</div><span class="s" id="drSupTag">—</span></div>
+    <div class="row">
+      <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="4.2"/></svg></span>
+      <div class="m"><div class="n">智能升降刷</div><div class="d" id="drDesc">按触摸与静止状态自动切换</div></div>
+      <span class="sw" id="swDyn" role="switch" aria-label="动态刷新率"></span>
+    </div>
+    <div class="rows" style="margin-top:6px">
+      <div class="row"><div class="m"><div class="n">当前刷新率</div><div class="d">系统实际回读值</div></div><div class="v" id="drNow">—</div></div>
+      <div class="row"><div class="m"><div class="n">当前状态</div><div class="d">最近一次切换目标</div></div><div class="v" id="drState">—</div></div>
+      <div class="row"><div class="m"><div class="n">距上次触摸</div><div class="d">超过静止时长即降档</div></div><div class="v" id="drAge">—</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">上限</div><span class="s" id="drMaxCur">—</span></div>
+    <div class="chips" id="drMaxChips">
+      <button class="chip" data-dr="max" data-val="auto">面板最高</button>
+      <button class="chip" data-dr="max" data-val="90">90Hz</button>
+      <button class="chip" data-dr="max" data-val="120">120Hz</button>
+      <button class="chip" data-dr="max" data-val="144">144Hz</button>
+      <button class="chip" data-dr="max" data-val="165">165Hz</button>
+      <button class="chip" data-dr="max" data-val="185">185Hz</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">下限</div><span class="s" id="drMinCur">—</span></div>
+    <div class="chips" id="drMinChips">
+      <button class="chip" data-dr="min" data-val="30">30Hz</button>
+      <button class="chip" data-dr="min" data-val="60">60Hz</button>
+      <button class="chip" data-dr="min" data-val="90">90Hz</button>
+      <button class="chip" data-dr="min" data-val="120">120Hz</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">静止降档</div><span class="s" id="drIdleCur">—</span></div>
+    <div class="chips" id="drIdleChips">
+      <button class="chip" data-dr="idle" data-val="2">2 秒</button>
+      <button class="chip" data-dr="idle" data-val="3">3 秒</button>
+      <button class="chip" data-dr="idle" data-val="5">5 秒</button>
+      <button class="chip" data-dr="idle" data-val="10">10 秒</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">触控保持</div><span class="s" id="drHoldCur">—</span></div>
+    <div class="chips" id="drHoldChips">
+      <button class="chip" data-dr="hold" data-val="2">2 秒</button>
+      <button class="chip" data-dr="hold" data-val="4">4 秒</button>
+      <button class="chip" data-dr="hold" data-val="6">6 秒</button>
+    </div>
+    <p class="pnote">游戏与视频前台时自动让位给对应策略；息屏不动作。上限高于面板真实档位时按面板最高执行。</p>
+  </div>
+</div>
+
+<!-- ================= 充电旁路页 ================= -->
+<div class="wrap page" id="pageBypass">
+  <div class="phead">
+    <h2>充电旁路</h2>
+    <p>开启后充电器直接给主板供电，电池停止充放电，适合长时间游戏、直播、挂机。节点按机型自动探测，没有可用节点会标不支持。</p>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">开关</div><span class="s" id="bpSupTag">—</span></div>
+    <div class="row">
+      <span class="ico-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M13 2.5 5 13.5h5l-1.5 8L16 10.5h-5z"/></svg></span>
+      <div class="m"><div class="n">旁路供电</div><div class="d" id="bpDesc">停充但不断电，降低电池发热</div></div>
+      <span class="sw" id="swBypass" role="switch" aria-label="充电旁路"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">当前状态</div><span class="s" id="bpStateTag">—</span></div>
+    <div class="rows">
+      <div class="row"><div class="m"><div class="n">电池状态</div><div class="d">系统 power_supply 上报</div></div><div class="v" id="bpStatus">—</div></div>
+      <div class="row"><div class="m"><div class="n">实时电流</div><div class="d">充电为正，放电为负</div></div><div class="v" id="bpCurrent">—</div></div>
+      <div class="row"><div class="m"><div class="n">电量</div><div class="d">旁路期间电量保持不变</div></div><div class="v" id="bpLevel">—</div></div>
+      <div class="row"><div class="m"><div class="n">控制节点</div><div class="d">按机型自动匹配</div></div><div class="v" id="bpNodes" style="font-size:11px">—</div></div>
+    </div>
+    <p class="pnote">旁路是临时模式，重启后自动关闭并恢复充电；低电量时建议先充到 50% 以上再开。部分机型只支持"停充"不支持真正旁路，电流仍会经过电池。</p>
+  </div>
+</div>
+
+<!-- ================= 内存页 ================= -->
+<div class="wrap page" id="pageMem">
+  <div class="phead">
+    <h2>内存管理</h2>
+    <p>swappiness、页缓存回收与内存压缩，全部走 /proc/sys/vm，所有处理器通用；只做可逆调参，不改 ZRAM 分区大小。</p>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">当前状态</div><span class="s" id="memTag">—</span></div>
+    <div class="rows">
+      <div class="row"><div class="m"><div class="n">物理内存</div><div class="d">总容量 / 当前可用</div></div><div class="v" id="memRam">—</div></div>
+      <div class="row"><div class="m"><div class="n">页缓存</div><div class="d">可直接回收的部分</div></div><div class="v" id="memCache">—</div></div>
+      <div class="row"><div class="m"><div class="n">交换 / ZRAM</div><div class="d">已用 / 总大小</div></div><div class="v" id="memSwap">—</div></div>
+      <div class="row"><div class="m"><div class="n">ZRAM 压缩占用</div><div class="d">实际物理占用</div></div><div class="v" id="memZram">—</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">swappiness</div><span class="s" id="memSwCur">—</span></div>
+    <div class="chips" id="memSwChips">
+      <button class="chip" data-memsw="60">60 保守</button>
+      <button class="chip" data-memsw="100">100 默认</button>
+      <button class="chip" data-memsw="150">150 积极</button>
+      <button class="chip" data-memsw="200">200 最强</button>
+    </div>
+    <p class="pnote">数值越高越早把匿名页换到 ZRAM，保后台更稳但 CPU 压缩开销略增；12GB 以上建议 60-100。</p>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">手动操作</div><span class="s">可逆</span></div>
+    <div class="act-grid">
+      <button class="act" data-memact="reclaim">
+        <i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v10m0 0l-4-4m4 4l4-4M5 19h14"/></svg></i>
+        <b>回收页缓存</b><span>drop_caches=3</span>
+      </button>
+      <button class="act" data-memact="compact">
+        <i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v4H4m16 0h-4V3M4 17h4v4m12-4h-4v4"/></svg></i>
+        <b>内存压缩</b><span>compact_memory</span>
+      </button>
+      <button class="act" data-memact="reset">
+        <i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5"/></svg></i>
+        <b>恢复默认</b><span>还原 swappiness</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 维护页 ================= -->
+<div class="wrap page" id="pageMaint">
+  <div class="phead">
+    <h2>维护</h2>
+    <p>存储 TRIM、内存回收、应用缓存清理三项手动操作，全部走系统原生命令，不做脚本硬删。</p>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">一键操作</div><span class="s">按需执行</span></div>
+    <div class="act-grid">
+      <button class="act" data-maint="trim">
+        <i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></i>
+        <b>存储 TRIM</b><span>通知闪存回收无效块</span>
+      </button>
+      <button class="act" data-maint="drop">
+        <i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v10m0 0l-4-4m4 4l4-4M5 19h14"/></svg></i>
+        <b>回收内存</b><span>清页缓存与 dentry</span>
+      </button>
+      <button class="act" data-maint="clean">
+        <i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M9 6V4h6v2M7 6l1 14h8l1-14"/></svg></i>
+        <b>清理缓存</b><span>裁剪各应用缓存目录</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="kicker"><div class="k">当前状态</div><span class="s" id="mtFreeTag">—</span></div>
+    <div class="rows">
+      <div class="row"><div class="m"><div class="n">物理内存</div><div class="d">总容量 / 当前可用</div></div><div class="v" id="mtRam">—</div></div>
+      <div class="row"><div class="m"><div class="n">ZRAM</div><div class="d">压缩交换占用 / 原始大小</div></div><div class="v" id="mtZram">—</div></div>
+      <div class="row"><div class="m"><div class="n">数据分区</div><div class="d">/data 剩余空间</div></div><div class="v" id="mtData">—</div></div>
+      <div class="row"><div class="m"><div class="n">上次 TRIM</div><div class="d">执行时间</div></div><div class="v" id="mtTrim">—</div></div>
+      <div class="row"><div class="m"><div class="n">上次回收</div><div class="d">执行时间</div></div><div class="v" id="mtDrop">—</div></div>
+      <div class="row"><div class="m"><div class="n">上次清缓存</div><div class="d">执行时间</div></div><div class="v" id="mtClean">—</div></div>
+    </div>
+    <p class="pnote">回收内存只释放可回收的页缓存，不会杀后台应用；清缓存只裁剪应用自己声明的缓存目录，不动数据。</p>
+  </div>
+</div>
+
+</div><!-- /appscroll -->
+
+<nav class="tabbar" id="pnav" aria-label="主导航">
+  <button data-page="home" class="on" aria-label="总览" data-label="总览">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>
+  </button>
+  <button data-page="sched" aria-label="调度" data-label="调度">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h7M15 7h5M4 17h5M13 17h7"/><circle cx="13" cy="7" r="2.2"/><circle cx="11" cy="17" r="2.2"/></svg>
+  </button>
+  <button data-page="thermal" aria-label="温控" data-label="温控">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13.7V5.5a2 2 0 0 1 4 0v8.2a4.2 4.2 0 1 1-4 0z"/><path d="M12 17.5h.01"/></svg>
+  </button>
+  <button data-page="display" aria-label="显示" data-label="显示">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="4.5" width="18" height="12" rx="2.5"/><path d="M8 20h8M12 16.5v3.5"/></svg>
+  </button>
+  <button id="moreBtn" aria-label="更多功能" data-label="更多功能">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="6" r="1.6"/><circle cx="18" cy="6" r="1.6"/><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/><circle cx="6" cy="18" r="1.6"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/></svg>
+  </button>
+</nav>
+
+<!-- 全部功能 -->
+<div class="sheet" id="pageSheet">
+  <div class="grab"></div>
+  <h3>全部功能</h3>
+  <p class="sh-sub">八个控制面，一套策略。所有写入都可逆，重启即回到系统默认。</p>
+  <div class="page-list">
+    <button class="pitem" data-page="home"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg></i><span class="pm"><span class="pn">总览</span><span class="pd">设备、档位与全部开关</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button class="pitem" data-page="sched"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h7M15 7h5M4 17h5M13 17h7"/><circle cx="13" cy="7" r="2.2"/><circle cx="11" cy="17" r="2.2"/></svg></i><span class="pm"><span class="pn">调度引擎</span><span class="pd">频率组、GPU 节点与统一限频</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button class="pitem" data-page="thermal"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13.7V5.5a2 2 0 0 1 4 0v8.2a4.2 4.2 0 1 1-4 0z"/><path d="M12 17.5h.01"/></svg></i><span class="pm"><span class="pn">温度墙</span><span class="pd">机身最高温与自动压频</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button class="pitem" data-page="display"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="4.5" width="18" height="12" rx="2.5"/><path d="M8 20h8M12 16.5v3.5"/></svg></i><span class="pm"><span class="pn">显示与触感</span><span class="pd">刷新率、动画、密度与字体</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button class="pitem" data-page="dynrefresh"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="4.2"/></svg></i><span class="pm"><span class="pn">动态刷新</span><span class="pd">触摸升上限，静止降下限</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button class="pitem" data-page="bypass"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M13 2.5 5 13.5h5l-1.5 8L16 10.5h-5z"/></svg></i><span class="pm"><span class="pn">充电旁路</span><span class="pd">停充不断电，降低电池发热</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button class="pitem" data-page="mem"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7v10M12 7v10M17 7v10"/></svg></i><span class="pm"><span class="pn">内存管理</span><span class="pd">swappiness、页缓存与 ZRAM</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button class="pitem" data-page="maint"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M14.5 6.5a5 5 0 0 0 6 5 5 5 0 1 1-6-5z"/><path d="M3 21l7-7"/></svg></i><span class="pm"><span class="pn">维护</span><span class="pd">TRIM、内存回收与缓存清理</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 6 6 6-6 6"/></svg></button>
+  </div>
+</div>
+
+<!-- 底部吸附 -->
+<div class="dock" id="dock">
+  <div class="dock-in">
+    <div class="txt" id="dockTxt">—</div>
+    <button class="btn primary" id="dockApply">立即应用</button>
+  </div>
+</div>
+
+<div class="mask" id="mask"></div>
+
+<!-- DNS 抽屉 -->
+<div class="sheet" id="sheetDns">
+  <div class="grab"></div>
+  <h3>加密 DNS</h3>
+  <p class="sh-sub">通过系统私有 DNS 通道生效；链路不通时自动回退运营商解析，不会断网。</p>
+  <div id="dnsList">
+    <div class="opt" data-dns="dotpub"><div class="m"><div class="n">腾讯 DNSPod</div><div class="d">dot.pub · 国内节点，默认推荐</div></div><span class="tick"></span></div>
+    <div class="opt" data-dns="alidns"><div class="m"><div class="n">阿里云 DNS</div><div class="d">dns.alidns.com · 解析稳定</div></div><span class="tick"></span></div>
+    <div class="opt" data-dns="cloudflare"><div class="m"><div class="n">Cloudflare</div><div class="d">one.one.one.one · WiFi 下优先</div></div><span class="tick"></span></div>
+    <div class="opt" data-dns="google"><div class="m"><div class="n">Google</div><div class="d">dns.google · 蜂窝网络通常不可达</div></div><span class="tick"></span></div>
+    <div class="opt" data-dns="system"><div class="m"><div class="n">系统默认</div><div class="d">关闭私有 DNS，走运营商解析</div></div><span class="tick"></span></div>
+  </div>
+</div>
+
+<!-- WiFi 抽屉 -->
+<div class="sheet" id="sheetWifi">
+  <div class="grab"></div>
+  <h3>WiFi 省电</h3>
+  <p class="sh-sub">关闭省电可降低无线唤醒与休眠延迟，待机耗电略增。</p>
+  <div id="wifiList">
+    <div class="opt" data-wifi="auto"><div class="m"><div class="n">跟随档位</div><div class="d">均衡 / 省电 / 性能 / 竞技 自动匹配</div></div><span class="tick"></span></div>
+    <div class="opt" data-wifi="on"><div class="m"><div class="n">开启省电</div><div class="d">无线休眠更积极，续航优先</div></div><span class="tick"></span></div>
+    <div class="opt" data-wifi="off"><div class="m"><div class="n">关闭省电</div><div class="d">延迟更低，适合手游与串流</div></div><span class="tick"></span></div>
+  </div>
+</div>
+
+<!-- 流量节省白名单抽屉 -->
+<div class="sheet" id="sheetSaver">
+  <div class="grab"></div>
+  <h3>流量节省白名单</h3>
+  <p class="sh-sub">开启流量节省后，系统会限制后台数据；名单内的应用仍可在后台联网。列表通过系统 netpolicy 下发，只增删本模块登记的 UID。</p>
+  <div id="saverList">
+    <div class="opt" data-pkg="com.tencent.mm"><div class="m"><div class="n">微信</div><div class="d">消息与语音通话需要后台连接</div></div><span class="tick"></span></div>
+    <div class="opt" data-pkg="com.tencent.mobileqq"><div class="m"><div class="n">QQ</div><div class="d">消息与文件接收</div></div><span class="tick"></span></div>
+    <div class="opt" data-pkg="com.eg.android.AlipayGphone"><div class="m"><div class="n">支付宝</div><div class="d">支付与到账提醒</div></div><span class="tick"></span></div>
+    <div class="opt" data-pkg="com.alibaba.android.rimet"><div class="m"><div class="n">钉钉</div><div class="d">工作消息与审批</div></div><span class="tick"></span></div>
+    <div class="opt" data-pkg="com.tencent.wework"><div class="m"><div class="n">企业微信</div><div class="d">工作消息与通话</div></div><span class="tick"></span></div>
+    <div class="opt" data-pkg="com.netease.cloudmusic"><div class="m"><div class="n">网易云音乐</div><div class="d">后台播放与缓存</div></div><span class="tick"></span></div>
+  </div>
+  <div class="manual" style="padding-top:4px">
+    <div class="h">其它应用（包名，逗号分隔）</div>
+    <input id="saverInput" class="cmd" type="text" placeholder="com.example.app,com.foo.bar" style="width:100%;color:var(--txt)">
+  </div>
+  <button class="btn primary" id="saverSave" style="margin:6px 16px 16px;width:calc(100% - 32px)">保存并应用</button>
+</div>
+
+<!-- 视频刷新率抽屉 -->
+<div class="sheet" id="sheetVHz">
+  <div class="grab"></div>
+  <h3>视频刷新率上限</h3>
+  <p class="sh-sub">「跟随屏幕」= 视频前台时打到面板峰值，抖音/B站/YouTube 这类高帧内容才能真跑满；影视剧平台（爱奇艺/腾讯/优酷/Netflix）在「长视频省电」打开时固定 60Hz。超出设备峰值会自动收敛。</p>
+  <div id="vHzList">
+    <div class="opt" data-hz="0"><div class="m"><div class="n">跟随屏幕</div><div class="d">推荐，抖音/B站/YouTube 等按面板峰值跑满</div></div><span class="tick"></span></div>
+    <div class="opt" data-hz="60"><div class="m"><div class="n">60Hz</div><div class="d">最省电，滑动略钝</div></div><span class="tick"></span></div>
+    <div class="opt" data-hz="90"><div class="m"><div class="n">90Hz</div><div class="d">顺滑与耗电折中</div></div><span class="tick"></span></div>
+    <div class="opt" data-hz="120"><div class="m"><div class="n">120Hz</div><div class="d">最顺滑，短刷发热略高</div></div><span class="tick"></span></div>
+  </div>
+</div>
+
+<!-- 充电上限抽屉 -->
+<div class="sheet" id="sheetCharge">
+  <div class="grab"></div>
+  <h3>充电上限</h3>
+  <p class="sh-sub">到上限暂停充电，低于上限 5% 自动恢复。电池没有可解锁的隐藏容量，改容量数值只会让电量计失真。</p>
+  <div id="chargeList">
+    <div class="opt" data-charge="off"><div class="m"><div class="n">不限制</div><div class="d">充到 100%，系统默认</div></div><span class="tick"></span></div>
+    <div class="opt" data-charge="60"><div class="m"><div class="n">60%</div><div class="d">最保守，适合长期插电办公</div></div><span class="tick"></span></div>
+    <div class="opt" data-charge="70"><div class="m"><div class="n">70%</div><div class="d">日常够用，老化更慢</div></div><span class="tick"></span></div>
+    <div class="opt" data-charge="80"><div class="m"><div class="n">80%</div><div class="d">推荐，兼顾续航与寿命</div></div><span class="tick"></span></div>
+    <div class="opt" data-charge="90"><div class="m"><div class="n">90%</div><div class="d">充电焦虑更少，寿命略好于 100%</div></div><span class="tick"></span></div>
+  </div>
+  <div class="row" id="rowCB" style="margin-top:4px">
+    <div class="m"><div class="n">充电提速</div><div class="d">插电时自动降到低发热状态，电池温度降下来充电 IC 才会放行更高功率；拔电自动恢复</div></div>
+    <span class="sw" id="swCB" role="switch" aria-label="充电提速"></span>
+  </div>
+  <div class="row" id="rowCF" style="margin-top:4px">
+    <div class="m"><div class="n">息屏满速充电</div><div class="d">息屏插电时临时降到省电档、温度墙 75℃，把热预算让给充电 IC</div></div>
+    <span class="sw" id="swCF" role="switch" aria-label="息屏满速充电"></span>
+  </div>
+  <button class="btn ghost" id="btnChargeDiag" style="margin-top:12px">诊断充电速度</button>
+  <pre id="chargeDiagOut" class="diagout" hidden></pre>
+</div>
+
+<div class="confirm" id="confirmReset">
+  <h4>还原全部改动</h4>
+  <p>将撤销网络参数、系统属性、刷新率上限、更新屏蔽与云控策略，回到接近系统默认的状态。建议还原后重启一次。</p>
+  <div class="row2">
+    <button class="btn" id="cancelReset">取消</button>
+    <button class="btn danger" id="doReset">确认还原</button>
+  </div>
+</div>
+
+<div class="load" id="loading" role="status" aria-live="polite">
+  <div class="spin"></div>
+  <div class="t" id="loadTxt">正在应用…</div>
+  <div class="sub" id="loadSub">点任意处关闭等待</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  'use strict';
+
+  var MOD = '/data/adb/modules/hyperos4_opt';
+  var info = {};
+  var current = 'balanced';     /* 已生效档位 */
+  var selected = '';            /* 界面上选中的档位 */
+  var inited = false;
+  var busy = false;
+
+  /* 每个档位一套主色（生命感美学：内容感知配色），切换档位整页主色随之流动 */
+  var MODES = {
+    balanced:   {name:'均衡', weight:62, color:'#3c7dff', rgb:'60,125,255',
+                 icon:'M4.6 16.4a7.6 7.6 0 1 1 14.8 0M12 16.4 15.2 10.6',
+                 desc:'<b>BBR + fq</b> 拥塞控制与 6MB 收发缓冲；CPU 上限收到 92%，刷新率按机型取档，后台按使用频率分级。与 HyperCore 调度「限制而不覆盖」，日常长期使用，比官方更省。'},
+    powersave:  {name:'省电', weight:16, color:'#2fb56b', rgb:'47,181,107',
+                 desc:'拥塞控制回到 <b>cubic</b>，缓冲收至 1MB；CPU 上限 72%、GPU 上限 60%，刷新 60Hz，WiFi 进省电，关常扫。适合差旅与长待机。'},
+    performance:{name:'性能', weight:86, color:'#ff7a3d', rgb:'255,122,61',
+                 desc:'CPU 下限抬到 <b>35%</b>，GPU 锁最快档并强制开频；刷新率锁本机最高，温控松绑，收发缓冲 8MB。适合下载、直播与大游戏，耗电与发热随之上升。'},
+    gaming:     {name:'竞技', weight:94, color:'#8f6bff', rgb:'143,107,255',
+                 desc:'<b>全核在线 + 全策略组锁频到硬件标称</b>（CPU/GPU 都拉满），频率不再随负载跳动；同时挂起 uperf 动态调度独占调频。游戏温控优先压 CPU、保住 GPU，85℃ 起才逐级下移锁频点。代价是满频发热，适合手游、串流与实时语音。'}
+  };
+  var MODE_ORDER = ['balanced','powersave','performance','gaming'];
+  var RING_C = 226.2;   /* r=36 圆周长 */
+
+  var $ = function(id){ return document.getElementById(id); };
+  var $$ = function(sel){ return Array.prototype.slice.call(document.querySelectorAll(sel)); };
+
+  /* ---------------- 深浅色主题 ---------------- */
+  function sysDark(){ return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches; }
+  function applyTheme(t){
+    document.documentElement.setAttribute('data-theme', t);
+    try {
+      document.querySelector('meta[name=theme-color]')
+        .setAttribute('content', t === 'dark' ? '#fafaf8' : '#ffffff');
+    } catch(e){}
+    var moon = $('iconMoon'), sun = $('iconSun');
+    if (moon && sun){
+      moon.style.display = t === 'dark' ? 'none' : 'block';
+      sun.style.display = t === 'dark' ? 'block' : 'none';
+    }
+  }
+  /* 流畅模式：核心数少或 WebView 版本老时自动降级，也可用 ?lite=1 强制
+     关闭全部半透明模糊；?lite=0 强制保留玻璃效果 */
+  (function initPerf(){
+    var root = document.documentElement;
+    var q = '';
+    try { q = String(location.search || ''); } catch(e){}
+    var force = /(?:^|[?&])lite=(1|0)/.exec(q);
+    var cores = navigator.hardwareConcurrency || 8;
+    var mem = navigator.deviceMemory || 8;
+    var saved = '';
+    try { saved = localStorage.getItem('h4_lite') || ''; } catch(e){}
+    var lite;
+    if (force) lite = force[1] === '1';
+    else if (saved === 'on') lite = true;
+    else if (saved === 'off') lite = false;
+    else lite = (cores <= 4 || mem <= 3);
+    /* 首帧能力检测已经判定不兼容时不要被这里撤回 */
+    if (root.classList.contains('compat')) lite = true;
+    root.classList.toggle('lite', lite);
+    window.__h4Lite = lite;
+    try {
+      document.addEventListener('visibilitychange', function(){
+        root.classList.toggle('noanim', document.hidden);
+      });
+    } catch(e){}
+  })();
+
+  function initTheme(){
+    /* 默认浅色：首次打开、清过缓存、读不到记录时都走浅色；只有用户手动切过深色才记 dark */
+    var t = null;
+    try { t = localStorage.getItem('h4_theme'); } catch(e){}
+    applyTheme(t === 'dark' ? 'dark' : 'light');
+  }
+  $('themeBtn').addEventListener('click', function(){
+    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    try { localStorage.setItem('h4_theme', next); } catch(e){}
+    haptic(8);
+  });
+  initTheme();
+
+  /* 社区入口：QQ 群先复制群号再尝试拉起 QQ；GitHub 直接新开 */
+  $('btnQq').addEventListener('click', function(){
+    var num = '1054931641', copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(num); copied = true; }
+    } catch(e){}
+    if (!copied){
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = num; ta.style.position='fixed'; ta.style.opacity='0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); ta.remove(); copied = true;
+      } catch(e2){}
+    }
+    toast(copied
+      ? '群号 ' + num + ' 已复制；已尝试拉起 QQ，未跳转时请在 QQ 中搜索该群号加入'
+      : '请在 QQ 中搜索群号 ' + num + ' 加入');
+    haptic(10);
+    /* 稍等 toast 露脸再尝试唤起，避免页面立即被 QQ 接管 */
+    setTimeout(function(){
+      try { window.location.href = 'mqqopensdkapi://card/show_pslcard?src_type=internal&version=1&uin=' + num + '&card_type=group&source=qrcode'; } catch(e3){}
+    }, 350);
+  });
+
+  /* ---------------- Root 桥接 ---------------- */
+  var MODPATH = '/data/adb/modules/hyperos4_opt';
+  var EXEC_TIMEOUT = 30000;
+
+  /* 探测全部可用桥接（KernelSU 官方注入 ksu / kernelsu，MMRL、APatch） */
+  function listBridges(){
+    var list = [];
+    try {
+      if (window.ksu && typeof window.ksu.exec === 'function') list.push('ksu');
+      if (window.kernelsu && typeof window.kernelsu.exec === 'function') list.push('kernelsu');
+      if (window.mmrl && typeof window.mmrl.exec === 'function') list.push('mmrl');
+      if (window.apatch && typeof window.apatch.exec === 'function') list.push('apatch');
+    } catch(e){}
+    return list;
+  }
+  function bridgeOK(){ return listBridges().length > 0; }
+  function bridgeName(){
+    var b = listBridges();
+    if (!b.length) return '';
+    var map = {ksu:'KernelSU', kernelsu:'KernelSU', mmrl:'MMRL', apatch:'APatch'};
+    return map[b[0]] || b[0];
+  }
+
+  /* 归一化各种 exec 返回值 → {errno, stdout, stderr} */
+  function toResult(v){
+    var out = {errno: 0, stdout: '', stderr: ''};
+    if (v == null) return out;
+    if (typeof v === 'string'){ out.stdout = v; return out; }
+    if (typeof v === 'object'){
+      if ('stdout' in v || 'stderr' in v || 'errno' in v){
+        out.errno = v.errno == null ? 0 : v.errno;
+        out.stdout = v.stdout == null ? '' : String(v.stdout);
+        out.stderr = v.stderr == null ? '' : String(v.stderr);
+        return out;
+      }
+      if (Object.prototype.toString.call(v) === '[object Array]'){
+        if (typeof v[0] === 'number'){
+          out.errno = v[0]; out.stdout = v[1]; out.stderr = v[2];
+        } else {
+          out.stdout = v[0]; out.stderr = v[1];
+        }
+        out.stdout = out.stdout == null ? '' : String(out.stdout);
+        out.stderr = out.stderr == null ? '' : String(out.stderr);
+        return out;
+      }
+    }
+    return out;
+  }
+
+  /* 统一执行：resolve 返回 {errno, stdout, stderr} */
+  function execRaw(command){
+    return new Promise(function(resolve){
+      var settled = false, timer = null;
+      var bridges = listBridges();
+      var bridge, bname;
+      if (bridges.indexOf('ksu') >= 0){ bridge = window.ksu; bname = 'ksu'; }
+      else if (bridges.indexOf('kernelsu') >= 0){ bridge = window.kernelsu; bname = 'kernelsu'; }
+      else if (bridges.indexOf('mmrl') >= 0){ bridge = window.mmrl; bname = 'mmrl'; }
+      else if (bridges.indexOf('apatch') >= 0){ bridge = window.apatch; bname = 'apatch'; }
+
+      function finish(o){
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve(o);
+      }
+
+      if (!bridge){
+        finish({errno: -2, stdout: '', stderr: ''});
+        return;
+      }
+
+      timer = setTimeout(function(){
+        finish({errno: -1, stdout: '', stderr: '执行超时（' + (EXEC_TIMEOUT / 1000) + 's 无回调），桥接: ' + bname});
+      }, EXEC_TIMEOUT);
+
+      var cbName = 'h4cb_' + Date.now() + '_' + Math.floor(Math.random() * 1000000);
+      var calledByCb = false;
+      window[cbName] = function(errno, stdout, stderr){
+        calledByCb = true;
+        finish({errno: errno == null ? 0 : errno,
+                stdout: String(stdout == null ? '' : stdout),
+                stderr: String(stderr == null ? '' : stderr)});
+      };
+
+      /* 旧式桥接：第三参是回调函数（KernelSU 老版 / 部分兼容实现） */
+      function tryLegacy(){
+        var cbFn = function(errno, stdout, stderr){
+          if (calledByCb) return;
+          calledByCb = true;
+          finish({errno: errno == null ? 0 : errno,
+                  stdout: String(stdout == null ? '' : stdout),
+                  stderr: String(stderr == null ? '' : stderr)});
+        };
+        try { bridge.exec(command, { cwd: '/', env: { PATH: '/system/bin:/system/xbin:/sbin' } }, cbFn); return; } catch (e0){}
+        try { bridge.exec(command, {}, cbFn); return; } catch (e1){}
+        try { bridge.exec(command, cbFn); return; } catch (e2){}
+      }
+
+      try {
+        var opts = { cwd: '/', env: { PATH: '/system/bin:/system/xbin:/sbin' } };
+        var ret;
+        /* 官方签名：第三参是回调名（字符串），options 是 JSON 字符串 */
+        try {
+          ret = bridge.exec(command, JSON.stringify(opts), cbName);
+        } catch (eF){
+          tryLegacy();
+          return;
+        }
+        if (ret && typeof ret.then === 'function'){
+          /* Promise 形态：部分管理器直接返回 Promise */
+          ret.then(function(v){ finish(toResult(v)); })
+             .catch(function(e){ finish({errno: -3, stdout: '', stderr: String(e && e.message ? e.message : e)}); });
+          return;
+        }
+        if (typeof ret === 'string' && ret.length && !calledByCb){
+          finish({errno: 0, stdout: ret, stderr: ''});
+          return;
+        }
+        if (ret && typeof ret === 'object' && !calledByCb){
+          var norm = toResult(ret);
+          if (norm.stdout || norm.stderr){ finish(norm); return; }
+        }
+        /* 官方签名回调路径：1.6s 内没回调就降级到旧式函数回调 */
+        setTimeout(function(){
+          if (!calledByCb && !settled) tryLegacy();
+        }, 1600);
+      } catch (eAll){
+        finish({errno: -4, stdout: '', stderr: '桥接执行异常: ' + String(eAll && eAll.message ? eAll.message : eAll)});
+      }
+    });
+  }
+
+  /* 对外接口：返回 stdout 文本；失败时把 stderr 一并带出供界面显示原因 */
+  function exec(command){
+    return execRaw(command).then(function(r){
+      var out = String(r.stdout == null ? '' : r.stdout);
+      var err = String(r.stderr == null ? '' : r.stderr);
+      return err ? (out ? out + '\n' + err : err) : out;
+    });
+  }
+
+  function parseInfo(text){
+    var o = {};
+    String(text || '').split(/\r?\n/).forEach(function(line){
+      var i = line.indexOf('=');
+      if (i > 0) o[line.slice(0, i)] = line.slice(i + 1);
+    });
+    return o;
+  }
+
+  /* ---------------- 小工具 ---------------- */
+  var tt = null;
+  function toast(msg, isErr){
+    var el = $('toast');
+    el.textContent = msg;
+    el.className = 'toast show' + (isErr ? ' err' : '');
+    clearTimeout(tt);
+    tt = setTimeout(function(){ el.className = 'toast' + (isErr ? ' err' : ''); }, 2500);
+  }
+  var loadCancel = null;
+  function loading(show, text, sub){
+    $('loadTxt').textContent = text || '正在应用…';
+    $('loadSub').textContent = sub == null ? '点任意处关闭等待' : sub;
+    $('loadSub').style.display = (sub === '') ? 'none' : '';
+    $('loading').className = show ? 'load show' : 'load';
+  }
+  /* 等待层可点关闭：后台任务照常跑，只是不再把界面锁死 */
+  $('loading').addEventListener('click', function(){
+    if (!busy) { loading(false); return; }
+    busy = false;
+    loading(false);
+    var b = $('applyBtn'); if (b) b.disabled = false;
+    $$('.sw.busy').forEach(function(el){ el.classList.remove('busy'); });
+    toast('已关闭等待，后台仍在继续；稍后下拉刷新即可看到结果');
+    if (typeof loadCancel === 'function') { try { loadCancel(); } catch(e){} }
+  });
+  function haptic(ms){
+    try { if (navigator.vibrate) navigator.vibrate(ms || 8); } catch(e){}
+  }
+
+  function setSwitch(el, on){
+    if (!el) return;
+    var v = !!on;
+    el.className = 'sw' + (v ? ' on' : '');
+    el.setAttribute('aria-checked', v ? 'true' : 'false');
+  }
+
+  /* 开关统一键盘可达：空格/回车等同点击 */
+  function initSwitches(){
+    $$('.sw').forEach(function(el){
+      el.tabIndex = 0;
+      if (!el.getAttribute('role')) el.setAttribute('role', 'switch');
+      if (!el.getAttribute('aria-checked')) el.setAttribute('aria-checked', 'false');
+      el.addEventListener('keydown', function(e){
+        if (e.key === ' ' || e.key === 'Enter' || e.key === 'Spacebar'){
+          e.preventDefault();
+          el.click();
+        }
+      });
+    });
+  }
+
+  /* 可点击整行：补 role/tabindex 与回车触发，和按钮同样的可达性 */
+  function bindRow(id, fn){
+    var el = $(id);
+    if (!el) return;
+    el.setAttribute('data-click', '');
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.addEventListener('click', fn);
+    el.addEventListener('keydown', function(e){
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar'){
+        e.preventDefault();
+        fn();
+      }
+    });
+  }
+
+  /* ---------------- 渲染 ---------------- */
+  var dnsMap = {dotpub:'dot.pub', alidns:'dns.alidns.com', cloudflare:'Cloudflare', google:'Google', system:'系统默认'};
+
+  function render(){
+    var model = info.MODEL || '未知机型';
+    var socTag = info.SOC && info.SOC !== '其它' ? ' · ' + info.SOC : '';
+    $('devModel').textContent = model;
+    $('devSub').textContent = (info.OS || '澎湃OS') + ' · Android ' + (info.ANDROID || '—') + socTag;
+    $('devKernel').textContent = (info.KERNEL ? '内核 ' + info.KERNEL : '—') + (info.ARCH ? ' · ' + info.ARCH : '') + (info.GPU && info.GPU !== '未知' ? ' · ' + info.GPU : '');
+    $('verPill').textContent = info.VERSION || 'v1.30.1';
+
+    var sm = info.SESSION_MODE || 'persistent';
+    if (sm === 'temp' || sm === 'stale'){
+      var srcMap = {'late-load':'late-load', hotinstall:'热安装', 'temp-run':'root shell', info:'运行时探测', status:'运行时探测', service:'服务脚本', optctl:'手动应用'};
+      var src = srcMap[info.SESSION_SOURCE] || info.SESSION_SOURCE || '';
+      var root = info.SESSION_ROOT || '';
+      $('tempBar').classList.add('on');
+      $('tempBar').style.display = 'flex';
+      $('tempTitle').textContent = sm === 'temp' ? '临时 Root 会话' : '上次临时会话已结束';
+      $('tempMsg').textContent = (root ? root + (src ? ' · ' + src : '') + '：' : '')
+        + (info.SESSION_NOTE || (sm === 'temp' ? '重启后自动失效；重新提权后点“重新应用”。' : '改动已随重启还原；重新提权后可再次应用。'));
+      $('tempApply').textContent = (sm === 'temp' && info.SESSION_APPLIED === '1') ? '已应用 · 再跑一次' : '重新应用';
+    } else {
+      $('tempBar').classList.remove('on');
+      $('tempBar').style.display = 'none';
+    }
+
+    $('tCC').textContent = info.CC || '—';
+    $('tQD').textContent = info.QDISC || '—';
+    $('tDNS').textContent = dnsMap[info.DNS_MODE] || info.DNS_SPEC || '系统';
+    $('dotCC').className = info.CAP_BBR === '0' ? 'warn' : '';
+    $('dotQD').className = info.CAP_FQ === '0' ? 'warn' : '';
+    $('dotDNS').className = info.DNS_MODE === 'system' ? 'warn' : '';
+
+    current = info.PROFILE || 'balanced';
+    if (!inited || !selected || !MODES[selected]){ selected = current; inited = true; }
+
+    $('sBuf').textContent = info.RMEM ? (Math.round((+info.RMEM / 1048576) * 10) / 10) + ' MB' : '—';
+    $('sTfo').textContent = info.TFO === '3' ? '双端' : (info.TFO === '1' ? '客户端' : (info.TFO || '—'));
+    $('sDns').textContent = dnsMap[info.DNS_MODE] || '系统';
+    $('sWatch').textContent = info.WATCHDOG === 'on' ? '开启' : '关闭';
+
+    $('dnsVal').textContent = dnsMap[info.DNS_MODE] || info.DNS_SPEC || '系统';
+    $('wifiVal').textContent = ({auto:'跟随档位', on:'开启', off:'关闭'})[info.WIFI] || '跟随档位';
+    var ioDev = info.JOYOSE_DEV || '';
+    var ioGeneral = ioDev.indexOf('(通用)') >= 0;
+    $('ioVal').textContent = info.JOYOSE === 'unsupported' ? '未适配'
+        : ioDev.replace('(通用)', '') || '—';
+
+    setSwitch($('swSaver'), info.DATASAVER === 'on');
+    setSwitch($('swUpdate'), info.UPDATE === 'on');
+    setSwitch($('swSpoof'), info.OTA_SPOOF === 'on');
+    setSwitch($('swWatch'), info.WATCHDOG === 'on');
+    setSwitch($('swJoyose'), info.JOYOSE === 'applied');
+    setSwitch($('swAv'), info.AV === 'on');
+    setSwitch($('swGameFps'), info.GAME_FPS === 'on');
+    setSwitch($('swGamePower'), info.GAME_FULL_POWER === 'on');
+    setSwitch($('swVideo'), info.VIDEO === 'on');
+    setSwitch($('swKillBg'), info.VIDEO_KILLBG !== 'off');
+    setSwitch($('swLongSave'), info.VIDEO_LONG_SAVE !== 'off');
+    if ($('vHzVal')) $('vHzVal').textContent = (!info.VIDEO_HZ || info.VIDEO_HZ === '0') ? '跟随屏幕' : info.VIDEO_HZ + 'Hz';
+    if ($('saverVal')) $('saverVal').textContent = (info.SAVER_COUNT || '0') + ' 个';
+    if ($('cellVal')) $('cellVal').textContent = (info.CELL_TODAY || '0.0') + ' MB';
+    setSwitch($('swPush'), info.PUSH === 'on');
+    setSwitch($('swTelemetry'), info.TELEMETRY === 'on');
+    setSwitch($('swUperf'), info.UPERF === 'on');
+    if ($('uperfDesc')) {
+      if (info.UPERF !== 'on') {
+        $('uperfDesc').textContent = '场景感知动态调度 CPU/GPU，开启时档位静态限频自动让路';
+      } else if (info.UPERF_RUNNING === '1') {
+        $('uperfDesc').textContent = '运行中 · 当前模式 ' + (info.UPERF_MODE || '未确定') + ' · 切档时自动同步';
+      } else {
+        $('uperfDesc').textContent = '已开启但守护未运行，切档或开启时会自动拉起';
+      }
+    }
+    if ($('swAsoul')) {
+      setSwitch($('swAsoul'), info.ASOUL_INSTALLED === 'yes' && info.ASOUL_RUNNING === 'yes');
+      if ($('asoulDesc')) {
+        if (info.ASOUL_INSTALLED !== 'yes') {
+          $('asoulDesc').textContent = '未安装，打开开关会自动装内置版本并拉起守护';
+        } else if (info.ASOUL_RUNNING === 'yes') {
+          $('asoulDesc').textContent = '运行中 · v' + (info.ASOUL_VERSION || '—') + ' · 按核心亲和度分配线程';
+        } else {
+          $('asoulDesc').textContent = 'v' + (info.ASOUL_VERSION || '—') + ' 已安装但守护未运行（data 未解密或被禁用）';
+        }
+      }
+    }
+    setSwitch($('swGameenhance'), info.GAMEENHANCE === 'on');
+    setSwitch($('swThermal'), info.THERMAL_UNLOCK === 'on');
+    setSwitch($('swAutoswitch'), info.AUTOSWITCH === 'on');
+    setSwitch($('swUpdatecheck'), info.UPDATECHECK === 'on');
+    setSwitch($('swUnlock'), info.UNLOCK === 'on');
+    if ($('gameDesc')){
+      var gHz = info.GAME_MAX_HZ ? info.GAME_MAX_HZ + 'Hz' : '最高';
+      if (info.GAME_ACTIVE === '1'){
+        $('gameDesc').textContent = '进行中：' + (info.GAME_NOW || '游戏') + ' · 锁定 ' + gHz;
+      } else {
+        $('gameDesc').textContent = '进游戏自动拉满至 ' + gHz + '，退出还原';
+      }
+    }
+    var socTag2 = info.SOC ? info.SOC + ' · ' : '';
+    if (info.UNLOCK === 'on') {
+      $('unlockDesc').textContent = (info.UNLOCK_HAL && info.UNLOCK_HAL !== 'none')
+        ? socTag2 + '已开启，BAA 仍在运行，重启后完成屏蔽'
+        : socTag2 + '已开启，BAA 已拦截（容量上报 ' + (info.UNLOCK_FCC || '?') + '%）';
+    } else {
+      $('unlockDesc').textContent = socTag2 + '屏蔽 BAA 老化服务，恢复出厂电压/容量窗口';
+    }
+    var bh = info.BAT_HEALTH, bd = info.BAT_DESIGN, bf = info.BAT_FULL, bc = info.BAT_CYCLE;
+    if (bh) {
+      $('batVal').textContent = bh + '%';
+      var batD = (bd ? bd + ' mAh 设计' : '') + (bf ? ' · 当前 ' + bf + ' mAh' : '') + (bc ? ' · 循环 ' + bc : '');
+      $('batDesc').textContent = batD || '电池信息读取完成';
+    } else {
+      $('batVal').textContent = '—';
+      $('batDesc').textContent = '未读到电池节点，可能内核未开放';
+    }
+    var cl = info.CHARGE_LIMIT;
+    $('chargeVal').textContent = (!cl || cl === 'off') ? '不限制' : (cl + '%');
+    var avFound = parseInt(info.AV_FOUND || '0', 10) || 0;
+    var avKilled = parseInt(info.AV_KILLED || '0', 10) || 0;
+    if (info.AV_LAST) {
+      $('avVal').textContent = avFound > 0 ? ('发现 ' + avFound) : '正常';
+      $('avDesc').textContent = info.AV_LAST + (avFound > 0
+        ? ('，已强停 ' + avKilled + ' 个进程') : '，未发现可疑项');
+    } else {
+      $('avVal').textContent = '—';
+      $('avDesc').textContent = info.AV === 'on' ? '开机自动扫描，命中即强停并通知' : '自动查杀已关闭';
+    }
+
+    var jd = '按机型写入本地云控策略，冻结云端覆盖';
+    if (info.JOYOSE === 'unsupported'){
+      jd = '当前机型 ' + (info.DEVICE || '') + ' 未能匹配策略库';
+      $('ioDesc').textContent = '未匹配到本地云控，其它优化照常生效';
+    } else if (info.JOYOSE === 'applied'){
+      jd = ioGeneral
+        ? '已应用通用策略（' + ioDev.replace('(通用)', '') + '），云端下发已冻结'
+        : '已应用本地策略（' + ioDev + '），云端下发已冻结';
+      $('ioDesc').textContent = ioGeneral ? '已应用通用策略 · 云端下发已冻结' : '已应用本地策略 · 云端下发已冻结';
+    } else {
+      $('ioDesc').textContent = ioGeneral ? '已启用通用云控，开机自动写入' : '已收录机型，开机自动写入本地云控';
+    }
+    $('joyDesc').textContent = jd;
+
+    /* 顶栏运行态：只在守护确实在跑时显示"运行中"，否则给出黄色提示 */
+    var live = $('liveChip');
+    if (live && bridgeOK()){
+      var daemonOn = info.DAEMON === 'running';
+      live.className = 'live' + (daemonOn ? '' : ' off');
+      live.innerHTML = '<i></i>' + (daemonOn ? '运行中' : '守护未运行');
+    }
+
+    /* 自动切档状态指示标签 */
+    var autoTag = $('autoTag');
+    if (autoTag) autoTag.style.display = info.AUTOSWITCH === 'on' ? 'inline-flex' : 'none';
+
+    paintMode();
+  }
+
+  function paintMode(){
+    var m = MODES[selected] || MODES.balanced;
+    var root = document.documentElement;
+
+    /* 主色随档位流动：写入 CSS 变量，整页配色、光斑、仪表同步 */
+    root.style.setProperty('--accent', m.color);
+    root.style.setProperty('--accent-rgb', m.rgb);
+
+    $$('#seg .mode').forEach(function(b){
+      var on = b.getAttribute('data-mode') === selected;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+
+    $('modeDesc').innerHTML = m.desc;
+    $('ringPct').textContent = m.weight;
+    $('ringFg').style.strokeDashoffset = (RING_C * (1 - m.weight / 100)).toFixed(1);
+
+    var dirty = selected !== current;
+    $('applyBtn').disabled = busy;
+    $('applyBtn').textContent = dirty ? ('切换到' + m.name) : ('应用' + m.name);
+    $('modeHint').textContent = dirty ? '待应用' : '当前生效';
+    $('dock').className = 'dock' + (dirty && pageCur === 'home' ? ' show' : '');
+    $('dockTxt').innerHTML = '已选择 <b>' + m.name + '</b> · 点击应用到本机';
+  }
+
+  /* ---------------- 数据 ---------------- */
+  function refresh(){
+    if (!bridgeOK()) return Promise.resolve();
+    return exec('sh ' + MOD + '/optctl info').then(function(out){
+      var o = parseInfo(out);
+      if (!o.PROFILE) return;
+      info = o;
+      render();
+    }).catch(function(){
+      if (!info.PROFILE) toast('读取模块状态失败，请下拉重试', true);
+    });
+  }
+
+  function loadLog(){
+    if (!bridgeOK()){
+      $('logBox').innerHTML = '<span class="empty">只读预览，未连接 Root 环境</span>';
+      return;
+    }
+    exec('sh ' + MOD + '/optctl log 60').then(function(out){
+      if (!out || !out.trim()){
+        $('logBox').innerHTML = '<span class="empty">暂无日志</span>';
+        return;
+      }
+      $('logBox').textContent = out.trim();
+      $('logBox').scrollTop = $('logBox').scrollHeight;
+    });
+  }
+
+  /* ---------------- 操作 ---------------- */
+  /* 轮询轻量状态：只读配置与状态文件，不触发系统服务，几百毫秒一次也安全 */
+  function pollState(untilMode, tries){
+    return new Promise(function(resolve){
+      var n = 0;
+      function tick(){
+        exec('sh ' + MOD + '/optctl state').then(function(txt){
+          var st = {}, lines = (txt || '').split('\n');
+          lines.forEach(function(l){
+            var i = l.indexOf('=');
+            if (i > 0) st[l.slice(0, i).trim()] = l.slice(i + 1).trim();
+          });
+          if (st.PROFILE === untilMode && st.APPLY_STATE !== 'running') return resolve(true);
+          if (++n >= tries) return resolve(false);
+          setTimeout(tick, 400);
+        }).catch(function(){ resolve(false); });
+      }
+      setTimeout(tick, 500);
+    });
+  }
+
+  function doApply(mode){
+    if (busy) return;
+    if (!bridgeOK()){
+      toast('当前环境不能直接执行命令，请用下方的命令行备选', true);
+      showManual(manualCmd(mode));
+      return;
+    }
+    if (!MODES[mode]) mode = 'balanced';
+    busy = true;
+    haptic(12);
+    loading(true, '正在应用「' + MODES[mode].name + '」档位…');
+    $('applyBtn').disabled = true;
+    var out = '';
+    var done = false;
+    function finish(ok, msg){
+      if (done) return;
+      done = true;
+      clearTimeout(slowTimer);
+      clearTimeout(hardTimer);
+      busy = false; loading(false);
+      $('applyBtn').disabled = false;
+      if (msg) toast(msg, !ok);
+      loadLog();
+      if (pageCur === 'sched') schedLoad();
+    }
+    var slowTimer = setTimeout(function(){
+      if (busy) loading(true, '后台仍在应用…这段时间可以正常使用手机', '应用较慢时点任意处可先关闭等待');
+    }, 4000);
+    /* 硬兜底：后台脚本被管理器掐断时状态文件可能停在 running，
+       界面不能因此一直转圈，到点自动收尾并提示刷新 */
+    var hardTimer = setTimeout(function(){
+      finish(false, '已提交后台应用，仍在进行；稍后下拉刷新即可看到结果');
+    }, 28000);
+    /* 提交后台任务立即返回，再轮询进度：按钮不再被十几秒的同步脚本卡住 */
+    exec('sh ' + MODPATH + '/optctl apply ' + mode + ' --bg').then(function(o){
+      out = o || '';
+      return pollState(mode, 40);
+    }).then(function(ok){
+      return refresh().then(function(){ return ok; });
+    }).then(function(ok){
+      if (info.PROFILE === mode){
+        finish(true, '已切换为' + MODES[mode].name + '档，正在运行的 App 重连后完全生效');
+      } else {
+        finish(false, '后台仍在应用，可稍后下拉刷新查看（当前为 ' + (info.PROFILE || '未知') + '）');
+      }
+    }).catch(function(e){
+      var msg = '执行出错：' + (e && e.message ? e.message : '未知');
+      finish(false, msg);
+      showManual(mode, out);
+    });
+  }
+
+  function toggle(sw, cmd, okText, failWord, manualText){
+    if (busy) return;
+    if (!bridgeOK()){
+      if (manualText){
+        toast('当前环境不能直接执行命令，请用下方的命令行备选', true);
+        showManual(manualText);
+      } else {
+        toast('请在 KernelSU / APatch 模块页打开', true);
+      }
+      return;
+    }
+    busy = true; haptic(8);
+    sw.classList.add('busy');
+    exec(cmd).then(function(out){
+      busy = false;
+      sw.classList.remove('busy');
+      if (out && out.indexOf('失败') >= 0){
+        toast((out.trim().split('\n').pop() || '执行失败'), true);
+      } else {
+        toast(okText);
+      }
+      return refresh();
+    }).then(loadLog).catch(function(){
+      busy = false; sw.classList.remove('busy'); toast('执行失败', true);
+    });
+  }
+
+  /* 命令行备选：没有桥接或执行失败时给出可复制的命令 */
+  function manualCmd(mode){
+    return 'su -c "sh ' + MODPATH + '/optctl apply ' + (mode || 'balanced') + '"';
+  }
+  function showManual(cmd, out){
+    $('mCmd').textContent = cmd;
+    var box = $('mOut');
+    if (out && out.trim()){
+      box.textContent = out.trim();
+      box.style.display = 'block';
+    } else {
+      box.style.display = 'none';
+    }
+    $('manualCard').style.display = 'block';
+  }
+
+  /* ---------------- 事件 ---------------- */
+  if (!bridgeOK()){
+    $('notice').style.display = 'flex';
+    $('liveChip').className = 'live off';
+    $('liveChip').innerHTML = '<i></i>只读预览';
+  }
+
+  /* 临时 Root：重新应用当前会话，不重启设备 */
+  (function(){
+    var b = $('tempApply');
+    if (!b) return;
+    b.addEventListener('click', function(){
+      if (!bridgeOK() || b.disabled) return;
+      b.disabled = true;
+      var old = b.textContent;
+      b.textContent = '应用中…';
+      toast('已提交临时会话应用');
+      exec('sh ' + MOD + '/optctl session apply --bg').then(function(out){
+        if (out && out.indexOf('失败') >= 0) throw new Error(out);
+        setTimeout(function(){ refresh(); loadLog(); }, 1800);
+      }).catch(function(){
+        toast('临时会话应用提交失败', true);
+      }).then(function(){
+        b.disabled = false;
+        b.textContent = old;
+      });
+    });
+  })();
+
+  $$('#seg .mode').forEach(function(b){
+    b.addEventListener('click', function(){
+      selected = b.getAttribute('data-mode');
+      haptic(6);
+      paintMode();
+    });
+  });
+
+  /* 档位区左右滑动切换 */
+  (function(){
+    var seg = $('seg');
+    var startX = 0, startY = 0, swiping = false;
+    seg.addEventListener('touchstart', function(e){
+      if (e.touches.length !== 1) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      swiping = true;
+    }, {passive: true});
+    seg.addEventListener('touchend', function(e){
+      if (!swiping) return;
+      swiping = false;
+      var dx = (e.changedTouches[0] || {}).clientX - startX;
+      var dy = (e.changedTouches[0] || {}).clientY - startY;
+      if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) return;
+      var idx = MODE_ORDER.indexOf(selected);
+      if (idx < 0) idx = 0;
+      if (dx < 0 && idx < MODE_ORDER.length - 1) idx++;
+      else if (dx > 0 && idx > 0) idx--;
+      else return;
+      selected = MODE_ORDER[idx];
+      haptic(6);
+      paintMode();
+    }, {passive: true});
+  })();
+
+  $('applyBtn').addEventListener('click', function(){ doApply(selected); });
+  $('dockApply').addEventListener('click', function(){ doApply(selected); });
+
+  $('resetBtn').addEventListener('click', function(){
+    if (!bridgeOK()){ toast('请在 KernelSU / APatch 模块页打开', true); return; }
+    $('confirmReset').className = 'confirm show';
+    $('mask').className = 'mask show';
+  });
+  $('cancelReset').addEventListener('click', function(){ closeSheets(); });
+  $('doReset').addEventListener('click', function(){
+    closeSheets();
+    busy = true; loading(true, '正在还原全部改动…');
+    exec('sh ' + MOD + '/optctl reset').then(function(){
+      busy = false; loading(false); toast('已还原全部改动，建议重启手机');
+      return refresh();
+    }).then(loadLog).catch(function(){ busy = false; loading(false); toast('还原失败', true); });
+  });
+
+  $('swSaver').addEventListener('click', function(){
+    var next = info.DATASAVER !== 'on';
+    toggle($('swSaver'), 'sh ' + MOD + '/optctl data-saver ' + (next ? 'on' : 'off'),
+      next ? '已限制后台蜂窝数据' : '已放行后台数据');
+  });
+  $('swUpdate').addEventListener('click', function(){
+    var next = info.UPDATE !== 'on';
+    toggle($('swUpdate'), 'sh ' + MOD + '/optctl update-block ' + (next ? 'on' : 'off'),
+      next ? '系统更新已屏蔽' : '系统更新已恢复');
+  });
+  $('swSpoof').addEventListener('click', function(){
+    var next = info.OTA_SPOOF !== 'on';
+    toggle($('swSpoof'), 'sh ' + MOD + '/optctl update-spoof ' + (next ? 'on' : 'off'),
+      next ? '版本号伪装将在下次开机生效' : '版本号伪装已关闭，重启后恢复');
+  });
+  $('swWatch').addEventListener('click', function(){
+    var next = info.WATCHDOG !== 'on';
+    toggle($('swWatch'), 'sh ' + MOD + '/optctl watchdog ' + (next ? 'on' : 'off'),
+      next ? '参数复核已开启' : '参数复核已关闭');
+  });
+  $('swGamePower').addEventListener('click', function(){
+    var next = info.GAME_FULL_POWER !== 'on';
+    toggle($('swGamePower'), 'sh ' + MOD + '/optctl game power ' + (next ? 'on' : 'off'),
+      next ? '游戏中满血已开启' : '游戏中满血已关闭');
+  });
+  $('swGameFps').addEventListener('click', function(){
+    var next = info.GAME_FPS !== 'on';
+    toggle($('swGameFps'), 'sh ' + MOD + '/optctl gamerate ' + (next ? 'on' : 'off'),
+      next ? '游戏帧率全开已开启' : '游戏帧率全开已关闭');
+  });
+  $('swVideo').addEventListener('click', function(){
+    var next = info.VIDEO !== 'on';
+    toggle($('swVideo'), 'sh ' + MOD + '/optctl video ' + (next ? 'on' : 'off'),
+      next ? '视频应用优化已开启' : '视频应用优化已关闭');
+  });
+  $('swLongSave').addEventListener('click', function(){
+    if (busy || !bridgeOK()) return;
+    var next = info.VIDEO_LONG_SAVE !== 'on';
+    toggle($('swLongSave'), 'sh ' + MOD + '/optctl video longsave ' + (next ? 'on' : 'off'),
+      next ? '长视频已固定 60Hz' : '长视频跟随视频刷新率上限');
+  });
+  $('swKillBg').addEventListener('click', function(){
+    var next = info.VIDEO_KILLBG !== 'on';
+    toggle($('swKillBg'), 'sh ' + MOD + '/optctl video killbg ' + (next ? 'on' : 'off'),
+      next ? '视频时压制后台已开启' : '视频时压制后台已关闭');
+  });
+  $('swPush').addEventListener('click', function(){
+    var next = info.PUSH !== 'on';
+    toggle($('swPush'), 'sh ' + MOD + '/optctl push ' + (next ? 'on' : 'off'),
+      next ? '推送/后台保活已开启' : '推送/后台保活已关闭');
+  });
+  $('swTelemetry').addEventListener('click', function(){
+    var next = info.TELEMETRY !== 'on';
+    toggle($('swTelemetry'), 'sh ' + MOD + '/optctl telemetry ' + (next ? 'on' : 'off'),
+      next ? '广告与统计组件已精简' : '广告与统计组件已恢复');
+  });
+  $('swUperf').addEventListener('click', function(){
+    var next = info.UPERF !== 'on';
+    toggle($('swUperf'), 'sh ' + MOD + '/optctl uperf ' + (next ? 'on' : 'off'),
+      next ? 'Uperf 动态调度已开启' : 'Uperf 动态调度已停止', null,
+      'su -c "sh ' + MODPATH + '/optctl uperf ' + (next ? 'on' : 'off') + '"');
+  });
+  $('swAsoul').addEventListener('click', function(){
+    var next = !(info.ASOUL_INSTALLED === 'yes' && info.ASOUL_RUNNING === 'yes');
+    toggle($('swAsoul'), 'sh ' + MOD + '/optctl asoul ' + (next ? 'on' : 'off'),
+      next ? '线程优化已开启' : '线程优化已关闭', null,
+      'su -c "sh ' + MODPATH + '/optctl asoul ' + (next ? 'on' : 'off') + '"');
+  });
+  $('swGameenhance').addEventListener('click', function(){
+    var next = info.GAMEENHANCE !== 'on';
+    toggle($('swGameenhance'), 'sh ' + MOD + '/optctl gameenhance ' + (next ? 'on' : 'off'),
+      next ? '游戏增强已开启' : '游戏增强已关闭', null,
+      'su -c "sh ' + MODPATH + '/optctl gameenhance ' + (next ? 'on' : 'off') + '"');
+  });
+  $('swThermal').addEventListener('click', function(){
+    var next = info.THERMAL_UNLOCK !== 'on';
+    if (next && !confirm('温控解锁会停用系统温控服务并放宽温控阈值，帧率更稳，但发热与耗电会明显上升，长时间高负载可能烫手。\n是否确认开启？')) return;
+    toggle($('swThermal'), 'sh ' + MOD + '/optctl thermal ' + (next ? 'on' : 'off'),
+      next ? '温控解锁已开启，注意散热' : '温控解锁已关闭', null,
+      'su -c "sh ' + MODPATH + '/optctl thermal ' + (next ? 'on' : 'off') + '"');
+  });
+  $('swAutoswitch').addEventListener('click', function(){
+    var next = info.AUTOSWITCH !== 'on';
+    toggle($('swAutoswitch'), 'sh ' + MOD + '/optctl autoswitch ' + (next ? 'on' : 'off'),
+      next ? '自动切档已开启' : '自动切档已关闭');
+  });
+  $('swUpdatecheck').addEventListener('click', function(){
+    var next = info.UPDATECHECK !== 'on';
+    toggle($('swUpdatecheck'), 'sh ' + MOD + '/optctl updatecheck ' + (next ? 'on' : 'off'),
+      next ? '自更新检查已开启' : '自更新检查已关闭');
+  });
+  $('swAv').addEventListener('click', function(){
+    var next = info.AV !== 'on';
+    toggle($('swAv'), 'sh ' + MOD + '/optctl av ' + (next ? 'on' : 'off'),
+      next ? '自动查杀已开启' : '自动查杀已关闭');
+  });
+  $('avScanBtn').addEventListener('click', function(){
+    if (!bridgeOK()){ toast('请在 KernelSU / APatch 模块页打开', true); return; }
+    if (busy) return;
+    busy = true; haptic(10);
+    loading(true, '正在扫描可疑进程与高危权限…');
+    exec('sh ' + MOD + '/optctl av scan').then(function(out){
+      busy = false; loading(false);
+      var line = (out || '').trim().split('\n').pop() || '扫描完成';
+      toast(line);
+      return refresh();
+    }).then(loadLog).catch(function(){
+      busy = false; loading(false); toast('扫描失败', true);
+    });
+  });
+  $('swJoyose').addEventListener('click', function(){
+    if (info.JOYOSE === 'unsupported'){ toast('当前机型未匹配到本地云控，其它优化照常生效', true); return; }
+    var next = info.JOYOSE !== 'applied';
+    toggle($('swJoyose'), 'sh ' + MOD + '/optctl joyose ' + (next ? 'apply' : 'restore'),
+      next ? '云控策略已应用' : '已恢复官方云控');
+  });
+
+  /* 抽屉 */
+  function openSheet(id){
+    closeSheets();
+    $('mask').className = 'mask show';
+    $(id).className = 'sheet show';
+  }
+  function closeSheets(){
+    $('mask').className = 'mask';
+    $('sheetDns').className = 'sheet';
+    $('sheetWifi').className = 'sheet';
+    $('sheetCharge').className = 'sheet';
+    $('sheetSaver').className = 'sheet';
+    $('sheetVHz').className = 'sheet';
+    $('pageSheet').className = 'sheet';
+    $('confirmReset').className = 'confirm';
+  }
+  $('mask').addEventListener('click', closeSheets);
+
+  bindRow('rowDns', function(){
+    $$('#dnsList .opt').forEach(function(o){ o.classList.toggle('on', o.getAttribute('data-dns') === info.DNS_MODE); });
+    openSheet('sheetDns');
+  });
+  $('swUnlock').addEventListener('click', function(){
+    var next = info.UNLOCK !== 'on';
+    if (next && !confirm('电池解锁会屏蔽小米 BAA 老化服务，让电池按出厂电压窗口充电。\n老化的电池可能更热、损耗更快，是否需要开启？（重启后生效）')) return;
+    toggle($('swUnlock'), 'sh ' + MOD + '/optctl unlock ' + (next ? 'on' : 'off'),
+      next ? '电池解锁已开启，重启后生效' : '电池解锁已关闭');
+  });
+  bindRow('rowCharge', function(){
+    var cur = info.CHARGE_LIMIT || 'off';
+    $$('#chargeList .opt').forEach(function(o){ o.classList.toggle('on', o.getAttribute('data-charge') === cur); });
+    openSheet('sheetCharge');
+  });
+  $$('#chargeList .opt').forEach(function(o){
+    o.addEventListener('click', function(){
+      var v = o.getAttribute('data-charge');
+      if (busy) return;
+      if (!bridgeOK()){ toast('请在 KernelSU / APatch 模块页打开后再设置', true); return; }
+      closeSheets();
+      busy = true; loading(true, '正在设置充电上限…');
+      exec('sh ' + MOD + '/optctl charge ' + v).then(function(out){
+        busy = false; loading(false);
+        toast(v === 'off' ? '已关闭充电上限' : ('充电上限已设为 ' + v + '%'));
+        return refresh();
+      }).then(loadLog).catch(function(){ busy = false; loading(false); toast('设置失败', true); });
+    });
+  });
+  setSwitch($('swCF'), info.CHARGE_FULLSPEED === 'on');
+  $('swCF').addEventListener('click', function(){
+    if (busy) return;
+    var next = info.CHARGE_FULLSPEED !== 'on';
+    toggle($('swCF'), 'sh ' + MOD + '/optctl charge fullspeed ' + (next ? 'on' : 'off'),
+      next ? '息屏满速充电已开启：息屏插电时自动降温换功率' : '息屏满速充电已关闭');
+    info.CHARGE_FULLSPEED = next ? 'on' : 'off';
+  });
+  setSwitch($('swCB'), info.CHARGE_BOOST === 'on');
+  $('swCB').addEventListener('click', function(){
+    if (busy) return;
+    var next = info.CHARGE_BOOST !== 'on';
+    toggle($('swCB'), 'sh ' + MOD + '/optctl charge boost ' + (next ? 'on' : 'off'),
+      next ? '充电提速已开启，插电后自动降温' : '充电提速已关闭');
+    info.CHARGE_BOOST = next ? 'on' : 'off';
+  });
+  $('btnChargeDiag').addEventListener('click', function(){
+    if (!bridgeOK()){ toast('请在 KernelSU / APatch 模块页打开后再诊断', true); return; }
+    var out = $('chargeDiagOut');
+    out.hidden = false; out.textContent = '正在读取充电节点…';
+    this.disabled = true;
+    var self = this;
+    exec('sh ' + MOD + '/optctl charge diag').then(function(txt){
+      out.textContent = txt || '没有读到内容';
+      self.disabled = false;
+    }).catch(function(){
+      out.textContent = '读取失败，可在终端执行 optctl charge diag 查看';
+      self.disabled = false;
+    });
+  });
+  bindRow('rowVHz', function(){
+    $$('#vHzList .opt').forEach(function(o){ o.classList.toggle('on', o.getAttribute('data-hz') === String(info.VIDEO_HZ || '0')); });
+    openSheet('sheetVHz');
+  });
+  $$('#vHzList .opt').forEach(function(o){
+    o.addEventListener('click', function(){
+      var v = o.getAttribute('data-hz');
+      if (busy) return;
+      if (!bridgeOK()){ toast('请在 KernelSU / APatch 模块页打开后再设置', true); return; }
+      closeSheets();
+      busy = true; loading(true, '正在切换视频刷新率…');
+      exec('sh ' + MOD + '/optctl video hz ' + v).then(function(){
+        busy = false; loading(false); toast(v === '0' ? '视频刷新率：跟随屏幕峰值' : ('视频刷新率上限：' + v + 'Hz'));
+        return refresh();
+      }).then(loadLog).catch(function(){ busy = false; loading(false); toast('切换失败', true); });
+    });
+  });
+
+  /* 流量节省白名单 */
+  function saverOpen(){
+    var list = (info.SAVER_LIST || '').split(',');
+    var extra = [];
+    $$('#saverList .opt').forEach(function(o){
+      var pkg = o.getAttribute('data-pkg');
+      var on = list.indexOf(pkg) >= 0;
+      o.classList.toggle('on', on);
+    });
+    list.forEach(function(p){
+      if (!p) return;
+      var known = false;
+      $$('#saverList .opt').forEach(function(o){ if (o.getAttribute('data-pkg') === p) known = true; });
+      if (!known) extra.push(p);
+    });
+    $('saverInput').value = extra.join(',');
+    openSheet('sheetSaver');
+  }
+  bindRow('rowSaverList', saverOpen);
+  $$('#saverList .opt').forEach(function(o){
+    o.addEventListener('click', function(){ o.classList.toggle('on'); });
+  });
+  $('saverSave').addEventListener('click', function(){
+    if (busy) return;
+    if (!bridgeOK()){ toast('请在 KernelSU / APatch 模块页打开后再保存', true); return; }
+    var out = [];
+    $$('#saverList .opt').forEach(function(o){ if (o.classList.contains('on')) out.push(o.getAttribute('data-pkg')); });
+    var manual = ($('saverInput').value || '').split(/[,，\s]+/);
+    manual.forEach(function(p){
+      p = (p || '').trim();
+      if (!p) return;
+      if (!/^[A-Za-z0-9._]+$/.test(p) || p.indexOf('.') < 0){ toast('包名不合法：' + p, true); return; }
+      if (out.indexOf(p) < 0) out.push(p);
+    });
+    closeSheets();
+    busy = true; loading(true, '正在下发白名单…');
+    exec('sh ' + MOD + '/optctl saver set "' + out.join(',') + '"').then(function(){
+      busy = false; loading(false); toast('白名单已保存（' + out.length + ' 项）');
+      return refresh();
+    }).then(loadLog).catch(function(){ busy = false; loading(false); toast('保存失败', true); });
+  });
+
+  bindRow('rowWifi', function(){
+    $$('#wifiList .opt').forEach(function(o){ o.classList.toggle('on', o.getAttribute('data-wifi') === info.WIFI); });
+    openSheet('sheetWifi');
+  });
+
+  $$('#dnsList .opt').forEach(function(o){
+    o.addEventListener('click', function(){
+      var v = o.getAttribute('data-dns');
+      if (busy) return;
+      if (!bridgeOK()){ toast('请在 KernelSU / APatch 模块页打开后再切换', true); return; }
+      closeSheets();
+      busy = true; loading(true, '正在切换加密 DNS…');
+      exec('sh ' + MOD + '/optctl dns ' + v).then(function(){
+        busy = false; loading(false); toast('加密 DNS 已切换');
+        return refresh();
+      }).then(loadLog).catch(function(){ busy = false; loading(false); toast('切换失败', true); });
+    });
+  });
+  $$('#wifiList .opt').forEach(function(o){
+    o.addEventListener('click', function(){
+      var v = o.getAttribute('data-wifi');
+      if (busy) return;
+      if (!bridgeOK()){ toast('请在 KernelSU / APatch 模块页打开后再设置', true); return; }
+      closeSheets();
+      busy = true; loading(true, '正在应用 WiFi 省电策略…');
+      exec('sh ' + MOD + '/optctl wifi-power ' + v).then(function(){
+        busy = false; loading(false); toast('WiFi 省电策略已更新');
+        return refresh();
+      }).then(loadLog).catch(function(){ busy = false; loading(false); toast('设置失败', true); });
+    });
+  });
+
+  $('logBtn').addEventListener('click', function(){ loadLog(); toast('日志已刷新'); });
+
+  /* ---------------- 多页面 ---------------- */
+  var pageCur = 'home';
+
+  function showPage(name){
+    pageCur = name;
+    $$('.page').forEach(function(el){
+      el.classList.toggle('on', el.id === 'page' + name.charAt(0).toUpperCase() + name.slice(1));
+    });
+    if (typeof closeSheets === 'function') closeSheets();
+    $$('#pnav button').forEach(function(b){
+      var on = b.getAttribute('data-page') === name;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-current', on ? 'page' : 'false');
+    });
+    var moreOn = ['dynrefresh','bypass','mem','maint'].indexOf(name) >= 0;
+    if ($('moreBtn')) $('moreBtn').classList.toggle('on', moreOn);
+    $$('#pageSheet .pitem').forEach(function(b){
+      b.classList.toggle('on', b.getAttribute('data-page') === name);
+    });
+    paintMode();
+    if (name === 'sched') schedLoad();
+    if (name === 'thermal') thermalLoad();
+    if (name === 'display') displayLoad();
+    if (name === 'dynrefresh') dynrefreshLoad();
+    if (name === 'bypass') bypassLoad();
+    if (name === 'mem') memLoad();
+    if (name === 'maint') maintLoad();
+    if (name !== 'home'){ var sc = $('appScroll'); if (sc) sc.scrollTo({ top: 0, behavior: 'smooth' }); }
+  }
+
+  function pageApply(cmd, label){
+    if (!bridgeOK()){ toast('只读预览下不能执行，请装好模块后再试', true); return Promise.resolve(); }
+    haptic(10);
+    loading(true, label + '…');
+    /* 单条命令也加兜底：即使桥接长时间无回调，界面也能自己收尾 */
+    var guard = new Promise(function(resolve){
+      setTimeout(function(){ resolve('timeout'); }, 25000);
+    });
+    return Promise.race([
+      exec('sh ' + MODPATH + '/optctl ' + cmd).then(function(){ return 'ok'; }),
+      guard
+    ]).then(function(r){
+      if (r === 'ok') toast(label + '完成');
+      else toast(label + '仍在进行，可稍后刷新查看', true);
+    }).catch(function(){
+      toast(label + '失败，请查看日志', true);
+    }).then(function(){
+      loading(false);
+      if (pageCur === 'sched') schedLoad();
+      if (pageCur === 'thermal') thermalLoad();
+      if (pageCur === 'display') displayLoad();
+      if (pageCur === 'dynrefresh') dynrefreshLoad();
+      if (pageCur === 'bypass') bypassLoad();
+      if (pageCur === 'mem') memLoad();
+      if (pageCur === 'maint') maintLoad();
+    });
+  }
+
+  /* 调度页 */
+  function renderSched(o){
+    var rows = $('schedRows');
+    var n = parseInt(o.SCHED_POLICIES || '0', 10);
+    $('schedPol').textContent = n ? (n + ' 组') : '未发现';
+    var html = '';
+    for (var i = 1; i <= n; i++){
+      var nm = o['P' + i + '_NAME'] || ('policy' + i);
+      var cores = o['P' + i + '_CORES'] || '?';
+      var gov = o['P' + i + '_GOV'] || '—';
+      var cur = o['P' + i + '_CUR'] || '—';
+      var hw = o['P' + i + '_HW'] || '—';
+      html += '<div class="row"><div class="m"><div class="n">' + nm + '</div>'
+           + '<div class="d">核心 ' + cores + ' · ' + gov + '</div></div>'
+           + '<div class="v">' + cur + ' / ' + hw + ' GHz</div></div>';
+    }
+    rows.innerHTML = html || '<div class="row"><div class="m"><div class="n">未发现 cpufreq 节点</div><div class="d">该内核可能只暴露 cpuidle 或由厂商私有驱动接管</div></div><div class="v">—</div></div>';
+
+    var gname = o.GPU_NAME && o.GPU_NAME !== 'none' ? o.GPU_NAME : '';
+    $('schedGpuName').textContent = gname || '未发现';
+    $('schedGpuFreq').textContent = gname ? ((o.GPU_CUR || '—') + ' / ' + (o.GPU_HW || '—') + ' GHz') : '—';
+    $('schedGpuTag').textContent = gname ? '可调' : '无节点';
+    $('schedSoc').textContent = o.SCHED_SOC || '未知';
+    $('schedZones').textContent = (o.SCHED_THERMAL_ZONES || '0') + ' 个';
+    $$('#schedPreset [data-profile]').forEach(function(b){
+      b.classList.toggle('on', b.getAttribute('data-profile') === (o.SCHED_PROFILE || ''));
+    });
+  }
+
+  function schedLoad(){
+    if (!bridgeOK()){
+      renderSched({ SCHED_SOC: '示例 SoC', SCHED_POLICIES: '3', SCHED_THERMAL_ZONES: '12',
+        P1_NAME: 'policy0', P1_CORES: '0-3', P1_CUR: '1.8', P1_HW: '2.0', P1_GOV: 'schedutil',
+        P2_NAME: 'policy4', P2_CORES: '4-6', P2_CUR: '2.3', P2_HW: '2.6', P2_GOV: 'schedutil',
+        P3_NAME: 'policy7', P3_CORES: '7', P3_CUR: '2.9', P3_HW: '3.2', P3_GOV: 'schedutil',
+        GPU_NAME: 'kgsl-3d0', GPU_CUR: '0.8', GPU_HW: '1.2', SCHED_PROFILE: selected });
+      return;
+    }
+    return exec('sh ' + MOD + '/optctl sched status').then(function(out){
+      var o = parseInfo(out);
+      if (o.SCHED_POLICIES != null) renderSched(o);
+    }).catch(function(){});
+  }
+
+  /* 温控页 */
+  function renderThermal(o){
+    var t = o.TG_TEMP || '—';
+    $('tgTemp').textContent = t;
+    $('tgZone').textContent = o.TG_ZONE || '—';
+    $('tgLimit').textContent = (o.TG_LIMIT && o.TG_LIMIT !== 'off') ? o.TG_LIMIT + '℃' : '已关闭';
+    $('tgRatio').textContent = (o.TG_RATIO || '70') + '%';
+    $('tgLast').textContent = o.TG_LAST || '—';
+    $('tgZones').textContent = (o.TG_ZONES || '0') + ' 个';
+    var st = o.TG_STATE || 'off';
+    var tag = $('tgState');
+    if (o.TG_LIMIT === 'off'){ tag.className = 'tag off'; tag.textContent = '未启用'; }
+    else if (st === 'throttled'){ tag.className = 'tag warn'; tag.textContent = '限频中 ' + (o.TG_PCT || '') + '%'; }
+    else { tag.className = 'tag ok'; tag.textContent = '监测中'; }
+    $$('#tgChips .chip').forEach(function(b){
+      b.classList.toggle('on', b.getAttribute('data-tg') === (o.TG_LIMIT || 'off'));
+    });
+  }
+
+  function thermalLoad(){
+    if (!bridgeOK()){
+      renderThermal({ TG_LIMIT: 'off', TG_STATE: 'off', TG_TEMP: '38', TG_ZONE: 'cpu-therm', TG_RATIO: '70', TG_LAST: '', TG_ZONES: '12' });
+      return;
+    }
+    return exec('sh ' + MOD + '/optctl tguard status').then(function(out){
+      var o = parseInfo(out);
+      if (o.TG_LIMIT != null) renderThermal(o);
+    }).catch(function(){});
+  }
+
+  /* 显示页 */
+  function fmtRate(v){
+    if (!v || v === 'auto') return '系统默认';
+    var n = parseFloat(v);
+    return (isNaN(n) ? v : Math.round(n)) + 'Hz';
+  }
+  function sameNum(v, want){
+    var n = parseFloat(v);
+    return !isNaN(n) && Math.abs(n - want) < 0.01;
+  }
+  function renderDisplay(o){
+    $('dmMaxCur').textContent = fmtRate(o.DM_RATE_MAX);
+    $('dmMinCur').textContent = fmtRate(o.DM_RATE_MIN);
+    $('dmAnimCur').textContent = (o.DM_ANIM || '1') + '×';
+    $('dmDpiCur').textContent = (o.DM_DPI_OVERRIDE && o.DM_DPI_OVERRIDE !== 'null' && o.DM_DPI_OVERRIDE !== '') ? (o.DM_DPI + '（已覆盖）') : (o.DM_DPI || '—') + '（系统）';
+    var f = o.DM_FONT || '1.0';
+    $('dmFontCur').textContent = f === '0.85' ? '小 85%' : (f === '1.15' ? '大 115%' : '标准 100%');
+    $$('#dmMaxChips .chip').forEach(function(b){
+      var v = b.getAttribute('data-val');
+      b.classList.toggle('on', v === 'auto' ? (!o.DM_RATE_MAX || o.DM_RATE_MAX === 'auto') : sameNum(o.DM_RATE_MAX, parseFloat(v)));
+    });
+    $$('#dmMinChips .chip').forEach(function(b){
+      var v = b.getAttribute('data-val');
+      b.classList.toggle('on', v === 'auto' ? (!o.DM_RATE_MIN || o.DM_RATE_MIN === 'auto') : sameNum(o.DM_RATE_MIN, parseFloat(v)));
+    });
+    $$('#dmAnimChips .chip').forEach(function(b){ b.classList.toggle('on', parseFloat(b.getAttribute('data-dmanim')) === parseFloat(o.DM_ANIM || '1')); });
+    if ($('dmSfCur')) $('dmSfCur').textContent = (o.DM_SMART_FPS === '0') ? '已关闭' : '已开启';
+    $$('#dmSfChips .chip').forEach(function(b){
+      var on = o.DM_SMART_FPS !== '0';
+      b.classList.toggle('on', b.getAttribute('data-dmsf') === (on ? 'on' : 'off'));
+    });
+    $$('#dmFontChips .chip').forEach(function(b){
+      var v = b.getAttribute('data-dmfont');
+      var want = v === 'small' ? '0.85' : (v === 'large' ? '1.15' : '1.0');
+      b.classList.toggle('on', parseFloat(f) === parseFloat(want));
+    });
+    $$('#dmDpiChips .chip').forEach(function(b){
+      var v = b.getAttribute('data-dmdpi');
+      var ov = o.DM_DPI_OVERRIDE && o.DM_DPI_OVERRIDE !== 'null' ? o.DM_DPI_OVERRIDE : '';
+      b.classList.toggle('on', v === 'default' ? !ov : (ov === v));
+    });
+  }
+
+  function displayLoad(){
+    if (!bridgeOK()){
+      renderDisplay({ DM_RATE_MAX: '120', DM_RATE_MIN: '60', DM_ANIM: '1', DM_DPI: '440', DM_DPI_OVERRIDE: '', DM_FONT: '1.0' });
+      return;
+    }
+    return exec('sh ' + MOD + '/optctl display status').then(function(out){
+      var o = parseInfo(out);
+      if (o.DM_RATE_MAX != null) renderDisplay(o);
+    }).catch(function(){});
+  }
+
+  /* 维护页 */
+  function fmtMb(v){
+    if (!v || v === '—') return '—';
+    var n = parseFloat(v);
+    if (isNaN(n)) return v;
+    return n >= 1024 ? (n / 1024).toFixed(1) + ' GB' : Math.round(n) + ' MB';
+  }
+  function renderMaint(o){
+    $('mtRam').textContent = fmtMb(o.MT_RAM_TOTAL) + ' / 可用 ' + fmtMb(o.MT_RAM_AVAIL);
+    $('mtZram').textContent = (o.MT_ZRAM_USED && o.MT_ZRAM_USED !== '—') ? (fmtMb(o.MT_ZRAM_USED) + ' / ' + fmtMb(o.MT_ZRAM_ORIG)) : '未启用';
+    $('mtData').textContent = fmtMb(o.MT_DATA_FREE);
+    var free = parseFloat(o.MT_DATA_FREE || '0');
+    var tag = $('mtFreeTag');
+    if (!isNaN(free) && free > 0){
+      tag.className = 'tag ' + (free < 2048 ? 'warn' : 'ok');
+      tag.textContent = free < 2048 ? '空间偏紧' : '空间充足';
+    } else { tag.className = 'tag off'; tag.textContent = '—'; }
+    $('mtTrim').textContent = o.MT_TRIM_AT || '从未';
+    $('mtDrop').textContent = o.MT_DROP_AT || '从未';
+    $('mtClean').textContent = o.MT_CLEAN_AT || '从未';
+  }
+  /* 动态刷新页 */
+  var dynInfo = {}, bypInfo = {}, memInfo = {};
+  function fmtMB(v){ var n = parseFloat(v || '0'); return isNaN(n) ? '—' : (n >= 1024 ? (n / 1024).toFixed(1) + ' GB' : Math.round(n) + ' MB'); }
+  function renderDyn(o){
+    dynInfo = o;
+    $('drNow').textContent = (o.DR_NOW_HZ && o.DR_NOW_HZ !== '—') ? o.DR_NOW_HZ + 'Hz' : '—';
+    $('drState').textContent = o.DR_CURRENT && o.DR_CURRENT !== '—' ? o.DR_CURRENT + 'Hz' : '—';
+    $('drAge').textContent = o.DR_TOUCH_AGE && o.DR_TOUCH_AGE !== '—' ? o.DR_TOUCH_AGE + ' 秒前' : '—';
+    $('drMaxCur').textContent = o.DR_MAX ? o.DR_MAX + 'Hz' : '—';
+    $('drMinCur').textContent = (o.DR_MIN || '—') + 'Hz';
+    $('drIdleCur').textContent = (o.DR_IDLE || '—') + ' 秒';
+    $('drHoldCur').textContent = (o.DR_HOLD || '—') + ' 秒';
+    var sup = o.DR_SUPPORTED === '1';
+    var tag = $('drSupTag');
+    tag.className = 'tag ' + (sup ? 'ok' : 'off');
+    tag.textContent = sup ? '支持' : '不支持';
+    $('drDesc').textContent = sup ? '触摸升最高，静止降下限' : '未找到触摸节点或 getevent，无法启用';
+    setSwitch($('swDyn'), o.DR_ENABLED === 'on');
+    $$('#drMaxChips .chip').forEach(function(b){
+      var v = b.getAttribute('data-val');
+      var on = v === 'auto' ? (o.DR_MAX_CFG === 'auto' || !o.DR_MAX_CFG) : sameNum(o.DR_MAX_CFG, parseFloat(v));
+      b.classList.toggle('on', on);
+    });
+    $$('#drMinChips .chip').forEach(function(b){ b.classList.toggle('on', sameNum(o.DR_MIN, parseFloat(b.getAttribute('data-val')))); });
+    $$('#drIdleChips .chip').forEach(function(b){ b.classList.toggle('on', sameNum(o.DR_IDLE, parseFloat(b.getAttribute('data-val')))); });
+    $$('#drHoldChips .chip').forEach(function(b){ b.classList.toggle('on', sameNum(o.DR_HOLD, parseFloat(b.getAttribute('data-val')))); });
+  }
+  function dynrefreshLoad(){
+    if (!bridgeOK()){
+      renderDyn({ DR_ENABLED:'off', DR_MIN:'60', DR_MAX:'120', DR_MAX_CFG:'auto', DR_IDLE:'3', DR_HOLD:'4', DR_TOUCH_AGE:'—', DR_CURRENT:'—', DR_NOW_HZ:'120', DR_SUPPORTED:'1' });
+      return;
+    }
+    return exec('sh ' + MOD + '/optctl dynrefresh status').then(function(out){
+      var o = parseInfo(out);
+      if (o.DR_ENABLED != null) renderDyn(o);
+    }).catch(function(){});
+  }
+
+  /* 充电旁路页 */
+  function renderBypass(o){
+    bypInfo = o;
+    var sup = o.BP_SUPPORTED === '1';
+    var tag = $('bpSupTag');
+    tag.className = 'tag ' + (sup ? 'ok' : 'off');
+    tag.textContent = sup ? '支持' : '不支持';
+    var st = $('bpStateTag');
+    st.className = 'tag ' + (o.BP_STATE === 'on' ? 'ok' : 'off');
+    st.textContent = o.BP_STATE === 'on' ? '旁路中' : '未开启';
+    $('bpDesc').textContent = sup ? '停充但不断电，降低电池发热' : '本机没有可用的充电控制节点';
+    $('bpStatus').textContent = o.BP_BAT_STATUS || '—';
+    $('bpCurrent').textContent = (o.BP_BAT_CURRENT && o.BP_BAT_CURRENT !== '—') ? o.BP_BAT_CURRENT + ' mA' : '—';
+    $('bpLevel').textContent = (o.BP_BAT_LEVEL || '—') + '%';
+    $('bpNodes').textContent = o.BP_NODES || '—';
+    setSwitch($('swBypass'), o.BP_STATE === 'on');
+  }
+  function bypassLoad(){
+    if (!bridgeOK()){
+      renderBypass({ BP_SUPPORTED:'1', BP_STATE:'off', BP_BAT_STATUS:'Charging', BP_BAT_CURRENT:'1200', BP_BAT_LEVEL:'60', BP_NODES:'/sys/class/power_supply/battery/input_suspend' });
+      return;
+    }
+    return exec('sh ' + MOD + '/optctl bypass status').then(function(out){
+      var o = parseInfo(out);
+      if (o.BP_STATE != null) renderBypass(o);
+    }).catch(function(){});
+  }
+
+  /* 内存页 */
+  function renderMem(o){
+    memInfo = o;
+    $('memRam').textContent = fmtMB(o.MEM_TOTAL_MB) + ' / ' + fmtMB(o.MEM_AVAIL_MB);
+    $('memCache').textContent = fmtMB(o.MEM_CACHED_MB);
+    $('memSwap').textContent = fmtMB(o.MEM_SWAP_USED_MB) + ' / ' + fmtMB(o.MEM_SWAP_TOTAL_MB);
+    $('memZram').textContent = fmtMB(o.MEM_ZRAM_USED_MB) + ' / ' + fmtMB(o.MEM_ZRAM_MB);
+    $('memSwCur').textContent = o.MEM_SWAPPINESS || '—';
+    var tag = $('memTag');
+    var avail = parseFloat(o.MEM_AVAIL_MB || '0');
+    tag.className = 'tag ' + (avail < 1500 ? 'warn' : 'ok');
+    tag.textContent = avail < 1500 ? '内存偏紧' : '充足';
+    $$('#memSwChips .chip').forEach(function(b){ b.classList.toggle('on', sameNum(o.MEM_SWAPPINESS, parseFloat(b.getAttribute('data-memsw')))); });
+  }
+  function memLoad(){
+    if (!bridgeOK()){
+      renderMem({ MEM_TOTAL_MB:'7823', MEM_AVAIL_MB:'3210', MEM_CACHED_MB:'1800', MEM_SWAP_USED_MB:'1200', MEM_SWAP_TOTAL_MB:'3100', MEM_ZRAM_MB:'3100', MEM_ZRAM_USED_MB:'1200', MEM_SWAPPINESS:'100' });
+      return;
+    }
+    return exec('sh ' + MOD + '/optctl mem status').then(function(out){
+      var o = parseInfo(out);
+      if (o.MEM_TOTAL_MB != null) renderMem(o);
+    }).catch(function(){});
+  }
+
+  function maintLoad(){
+    if (!bridgeOK()){
+      renderMaint({ MT_TRIM_AT: '从未', MT_DROP_AT: '从未', MT_CLEAN_AT: '从未', MT_RAM_TOTAL: '7823', MT_RAM_AVAIL: '3210', MT_ZRAM_ORIG: '3100', MT_ZRAM_USED: '1200', MT_DATA_FREE: '48600' });
+      return;
+    }
+    return exec('sh ' + MOD + '/optctl maint status').then(function(out){
+      var o = parseInfo(out);
+      if (o.MT_RAM_TOTAL != null) renderMaint(o);
+    }).catch(function(){});
+  }
+
+  /* 事件绑定 */
+  $$('#pnav button').forEach(function(b){
+    b.addEventListener('click', function(){
+      haptic(8);
+      var pg = b.getAttribute('data-page');
+      if (pg) showPage(pg); else openSheet('pageSheet');
+    });
+  });
+  $$('#pageSheet [data-page]').forEach(function(b){
+    b.addEventListener('click', function(){ haptic(8); showPage(b.getAttribute('data-page')); });
+  });
+  $$('#schedPreset [data-profile]').forEach(function(b){
+    b.addEventListener('click', function(){ doApply(b.getAttribute('data-profile')); });
+  });
+  $('schedPreset').querySelector('[data-act="schedreset"]').addEventListener('click', function(){
+    pageApply('sched reset', '还原频率');
+  });
+  $$('#tgChips .chip').forEach(function(b){
+    b.addEventListener('click', function(){ pageApply('tguard set ' + b.getAttribute('data-tg'), '设定温度墙'); });
+  });
+  $$('#dmMaxChips .chip').forEach(function(b){
+    b.addEventListener('click', function(){ pageApply('display rate-max ' + b.getAttribute('data-val'), '设定刷新率上限'); });
+  });
+  $$('#dmMinChips .chip').forEach(function(b){
+    b.addEventListener('click', function(){ pageApply('display rate-min ' + b.getAttribute('data-val'), '设定刷新率下限'); });
+  });
+  $$('#dmAnimChips .chip').forEach(function(b){
+    b.addEventListener('click', function(){ pageApply('display anim ' + b.getAttribute('data-dmanim'), '设定动画速度'); });
+  });
+  $$('#dmDpiChips .chip').forEach(function(b){
+    b.addEventListener('click', function(){ pageApply('display dpi ' + b.getAttribute('data-dmdpi'), '设定屏幕密度'); });
+  });
+  $$('#dmFontChips .chip').forEach(function(b){
+    b.addEventListener('click', function(){ pageApply('display font ' + b.getAttribute('data-dmfont'), '设定字体缩放'); });
+  });
+  $$('#dmSfChips .chip').forEach(function(b){
+    b.addEventListener('click', function(){
+      var v = b.getAttribute('data-dmsf');
+      var cmd = v === 'off' ? 'off' : (v === 'on' ? 'on' : 'auto');
+      if (busy) return;
+      if (!bridgeOK()){ toast('请在 KernelSU / APatch 模块页打开后再设置', true); return; }
+      busy = true; loading(true, '正在设置智能刷新…');
+      exec('sh ' + MOD + '/optctl power smartfps ' + cmd).then(function(){
+        busy = false; loading(false);
+        toast(cmd === 'off' ? '智能刷新已关闭，面板会常亮上限' : (cmd === 'on' ? '智能刷新已开启' : '智能刷新：自动（日常档回落省电）'));
+        return displayLoad();
+      }).catch(function(){ busy = false; loading(false); toast('设置失败', true); });
+    });
+  });
+  $$('[data-act="dmreset"]').forEach(function(b){
+    b.addEventListener('click', function(){ pageApply('display reset', '显示项恢复默认'); });
+  });
+  /* 流畅模式：纯本地开关，只影响界面渲染，不动系统参数 */
+  function paintLite(){
+    var on = document.documentElement.classList.contains('lite');
+    var sw = $('liteSw');
+    if (sw){ sw.classList.toggle('on', on); sw.setAttribute('aria-checked', on ? 'true' : 'false'); }
+    if ($('liteState')) $('liteState').textContent = on ? '已开启' : '已关闭';
+    window.__h4Lite = on;
+  }
+  if ($('liteSw')) $('liteSw').addEventListener('click', function(){
+    var on = !document.documentElement.classList.contains('lite');
+    document.documentElement.classList.toggle('lite', on);
+    try { localStorage.setItem('h4_lite', on ? 'on' : 'off'); } catch(e){}
+    paintLite(); haptic(8);
+    toast(on ? '流畅模式已开启，模糊与循环动效关闭' : '已恢复玻璃质感');
+  });
+  paintLite();
+  /* 动态刷新 / 充电旁路 / 内存 */
+  function swApply(sw, cmd, okText, reload){
+    if (busy) return;
+    if (!bridgeOK()){ toast('只读预览下不能执行，请装好模块后再试', true); return; }
+    busy = true; haptic(8); sw.classList.add('busy');
+    exec(cmd).then(function(out){
+      busy = false; sw.classList.remove('busy');
+      if (out && out.indexOf('失败') >= 0){
+        toast((out.trim().split('\n').pop() || '执行失败'), true);
+      } else { toast(okText); }
+      if (reload) reload();
+    }).then(loadLog).catch(function(){
+      busy = false; sw.classList.remove('busy'); toast('执行失败', true);
+    });
+  }
+  $('swDyn').addEventListener('click', function(){
+    var next = dynInfo.DR_ENABLED !== 'on';
+    swApply($('swDyn'), 'sh ' + MOD + '/optctl dynrefresh ' + (next ? 'on' : 'off'),
+      next ? '动态刷新已开启' : '动态刷新已关闭', dynrefreshLoad);
+  });
+  $('swBypass').addEventListener('click', function(){
+    var next = bypInfo.BP_STATE !== 'on';
+    swApply($('swBypass'), 'sh ' + MOD + '/optctl bypass ' + (next ? 'on' : 'off'),
+      next ? '充电旁路已开启' : '充电旁路已关闭', bypassLoad);
+  });
+  $$('#drMaxChips .chip').forEach(function(b){
+    b.addEventListener('click', function(){ pageApply('dynrefresh max ' + b.getAttribute('data-val'), '设定动态刷新上限'); });
+  });
+  $$('#drMinChips .chip').forEach(function(b){
+    b.addEventListener('click', function(){ pageApply('dynrefresh min ' + b.getAttribute('data-val'), '设定动态刷新下限'); });
+  });
+  $$('#drIdleChips .chip').forEach(function(b){
+    b.addEventListener('click', function(){ pageApply('dynrefresh idle ' + b.getAttribute('data-val'), '设定静止降档时长'); });
+  });
+  $$('#drHoldChips .chip').forEach(function(b){
+    b.addEventListener('click', function(){ pageApply('dynrefresh hold ' + b.getAttribute('data-val'), '设定触控保持时长'); });
+  });
+  $$('#memSwChips .chip').forEach(function(b){
+    b.addEventListener('click', function(){ pageApply('mem swappiness ' + b.getAttribute('data-memsw'), '设定 swappiness'); });
+  });
+  $$('[data-memact]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var map = { reclaim: '回收页缓存', compact: '内存压缩', reset: '恢复默认 swappiness' };
+      pageApply('mem ' + b.getAttribute('data-memact'), map[b.getAttribute('data-memact')]);
+    });
+  });
+
+  $$('[data-maint]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var map = { trim: '存储 TRIM', drop: '回收内存', clean: '清理缓存' };
+      pageApply('maint ' + b.getAttribute('data-maint'), map[b.getAttribute('data-maint')]);
+    });
+  });
+
+  /* ---------------- 启动 ---------------- */
+  initSwitches();
+  paintMode();
+  schedLoad(); thermalLoad(); displayLoad(); maintLoad();
+  if (bridgeOK()){
+    refresh().then(function(){
+      loadLog();
+      if (!info.PROFILE) toast('未读取到模块状态，请确认已重启', true);
+    });
+  } else {
+    /* 只读预览时给出示例数据，方便查看界面结构 */
+    info = {MODEL:'Xiaomi 15', DEVICE:'dada', SOC:'骁龙', GPU:'Adreno', OS:'OS4.0.1.0', ANDROID:'16', KERNEL:'6.6.30', ARCH:'arm64-v8a',
+            VERSION:'v1.30.1', PROFILE:'balanced', CC:'bbr', QDISC:'fq', RMEM:'6291456', TFO:'3',
+            DNS_MODE:'dotpub', WIFI:'auto', DATASAVER:'off', WATCHDOG:'on', UPDATE:'on', OTA_SPOOF:'off', CHARGE_BOOST:'off', CHARGE_FULLSPEED:'off',
+            JOYOSE:'ready', JOYOSE_DEV:'dada', CAP_BBR:'1', CAP_FQ:'1',
+            AV:'on', AV_LAST:'2026-01-01 12:00:00', AV_FOUND:'0', AV_KILLED:'0', VIDEO:'on', VIDEO_HZ:'0', VIDEO_LONG_SAVE:'on', SAVER:'off', SAVER_COUNT:'2', SAVER_LIST:'com.tencent.mm,com.eg.android.AlipayGphone', CELL_TODAY:'18.6',
+            CHARGE_LIMIT:'off', BAT_HEALTH:'96', BAT_DESIGN:'5000', BAT_FULL:'4800', BAT_CYCLE:'120',
+            UNLOCK:'off', UNLOCK_HAL:'none', UNLOCK_FCC:'96',
+            PUSH:'on', VIDEO_KILLBG:'on', GAME_FULL_POWER:'on', GAME_FPS:'off',
+            UPERF:'on', UPERF_RUNNING:'1', UPERF_MODE:'balance', DAEMON:'running',
+            ASOUL_INSTALLED:'yes', ASOUL_RUNNING:'yes', ASOUL_VERSION:'282',
+            GAMEENHANCE:'on', THERMAL_UNLOCK:'off',
+            AUTOSWITCH:'off', UPDATECHECK:'on', LOG_LEVEL:'info'};
+    render();
+    loadLog();
+  }
+})();
+</script>
+
+<script>
+window.__UI_CAPTURE__ = {
+  states: [
+    {id:'home', label:'总览 · 控制台'},
+    {id:'sched', label:'调度引擎', go:async function(){ document.querySelector('#pageSheet [data-page="sched"]').click(); }},
+    {id:'thermal', label:'温度墙', go:async function(){ document.querySelector('#pageSheet [data-page="thermal"]').click(); }},
+    {id:'display', label:'显示与触感', go:async function(){ document.querySelector('#pageSheet [data-page="display"]').click(); }},
+    {id:'more', label:'全部功能面板', go:async function(){ document.getElementById('moreBtn').click(); }},
+    {id:'dynrefresh', label:'动态刷新', go:async function(){ document.querySelector('#pageSheet [data-page="dynrefresh"]').click(); }},
+    {id:'bypass', label:'充电旁路', go:async function(){ document.querySelector('#pageSheet [data-page="bypass"]').click(); }},
+    {id:'mem', label:'内存管理', go:async function(){ document.querySelector('#pageSheet [data-page="mem"]').click(); }},
+    {id:'maint', label:'维护', go:async function(){ document.querySelector('#pageSheet [data-page="maint"]').click(); }}
+  ],
+  reset: async function(){
+    var mask = document.getElementById('mask');
+    if (mask) mask.className = 'mask';
+    ['pageSheet','sheetDns','sheetWifi','sheetCharge','sheetSaver','sheetVHz'].forEach(function(id){
+      var el = document.getElementById(id); if (el) el.className = 'sheet';
+    });
+    var b = document.querySelector('#pnav [data-page="home"]');
+    if (b) b.click();
+    var sc = document.getElementById('appScroll'); if (sc) sc.scrollTop = 0;
+  }
+};
+</script>
+</div></div>
+<script>
+/* 启动看门狗：6 秒还没画出主界面就把失败原因摊开，而不是留一整片白 */
+(function(){
+  window.__h4Err = window.__h4Err || [];
+  window.addEventListener('error', function(ev){
+    try{ window.__h4Err.push((ev.message || 'resource error') + ' @' + (ev.filename || '') + ':' + (ev.lineno || 0)); }catch(e){}
+  }, true);
+  setTimeout(function(){
+    try{
+      var app = document.getElementById('app');
+      var h = app ? app.getBoundingClientRect().height : 0;
+      var booted = document.documentElement.getAttribute('data-boot') === '1';
+      if (h > 120 || !booted) return;
+      var box = document.getElementById('bootFail');
+      if (!box) return;
+      box.style.display = 'block';
+      var why = window.__h4Err.length
+        ? ('脚本报错：' + window.__h4Err.slice(0, 3).join(' ｜ '))
+        : '页面 6 秒内没有完成首屏渲染，通常是 WebView 版本偏旧或渲染层被占满。';
+      document.getElementById('bootWhy').textContent = why;
+      document.getElementById('bootUa').textContent = 'UA: ' + navigator.userAgent;
+    }catch(e){}
+  }, 6000);
+})();
+</script>
+</body>
+</html>
